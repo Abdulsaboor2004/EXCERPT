@@ -1,0 +1,50 @@
+power = "low"
+intent_connected = false
+half_life_days = 14
+
+[weights]
+role = 15
+profile = 20
+funding = 30
+job_change = 20
+hiring = 12
+
+[[sources]]
+id="team"
+driver="html"
+path="team.html"
+permission="Synthetic public staff page"
+authority=90
+scope="profiles"
+[sources.organization]
+id="demo:orbit"
+name="Orbit Example"
+domain="orbit.example.com"
+country="US"
+sector="business"
+observed="2026-01-05T00:00:00Z"
+url="https://orbit.example.com/team"
+
+[[sources]]
+id="roster"
+driver="jsonl"
+path="profiles.jsonl"
+permission="Synthetic job change, second branch and validation fixtures"
+authority=90
+scope="profiles"
+
+[[sources]]
+id="supplement"
+driver="jsonl"
+path="more.jsonl"
+permission="Synthetic business contact supplement"
+authority=85
+scope="enrichment"
+
+[[sources]]
+id="announcements"
+driver="jsonl"
+path="signals.jsonl"
+permission="Synthetic news"
+authority=80
+scope="signals"

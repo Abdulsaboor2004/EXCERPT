@@ -1,0 +1,16 @@
+[[sources]]
+id="public-executive"
+driver="wikidata"
+path="../data/Q7426870.json"
+permission="Wikidata structured data CC0 https://www.wikidata.org/wiki/Wikidata:Data_access"
+scope="profiles"
+authority=75
+
+[sources.organization.roles]
+Q484876="Chief executive officer"
+
+[sources.organization.Q2283]
+name="Microsoft"
+domain="microsoft.com"
+country="US"
+sector="business"
