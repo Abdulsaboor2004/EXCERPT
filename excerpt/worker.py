@@ -1,20 +1,69 @@
 """A recoverable source queue with leased claims and atomic batch checkpoints."""
 
+import os
 import time
 from importlib.metadata import entry_points
 from itertools import islice
+from pathlib import Path
 from uuid import uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import case, exists, select, update
+from sqlalchemy import case, delete, exists, func, select, update
 
-from .contracts import parse
+from .contracts import Profile, parse
 from .pipeline import Pipeline, lock
-from .schema import Job, Need
+from .schema import CompanyChannel, Job, Need, SourcePerson, SourceRun, StaffProof
 from .sources import DRIVERS, Denied
+from .staff import Staff
 
 BATCH = {"low": 20, "balanced": 100, "high": 400}
 LEASE = 300
+
+
+def capacity(power):
+    """Use the configured power as a ceiling, rechecking pressure between batches."""
+    try:
+        load = os.getloadavg()[0] / (os.cpu_count() or 1)
+    except (AttributeError, OSError):
+        load = 0
+    try:
+        free = next(
+            int(line.split()[1])
+            for line in Path("/proc/meminfo").read_text().splitlines()
+            if line.startswith("MemAvailable:")
+        )
+    except (OSError, ValueError, StopIteration):
+        free = float("inf")
+    if load >= 1 or free < 512 * 1024:
+        return 20, 0.5
+    if load >= 0.75 or free < 1024 * 1024:
+        return min(100, BATCH[power]), 0.15
+    return BATCH[power], 0.05 if power == "low" else 0
+
+
+def replace_roster(db, s, driver, now):
+    # The staff driver caps biographies at 12, below the minimum atomic batch.
+    db.execute(delete(CompanyChannel).where(CompanyChannel.source == s.id))
+    for proof in db.scalars(select(StaffProof).where(StaffProof.source == s.id)):
+        if (
+            proof.roster != s.path
+            or proof.observed <= now - 7 * 86400
+            or driver.deferred.get(proof.person) != (proof.title, proof.bio)
+        ):
+            db.delete(proof)
+    db.flush()
+    for kind, value in driver.channels:
+        db.add(
+            CompanyChannel(
+                source=s.id,
+                kind=kind,
+                value=value,
+                company=s.organization["id"],
+                country=s.organization["country"],
+                url=s.path,
+                observed=now,
+            )
+        )
 
 
 class Worker:
@@ -24,7 +73,7 @@ class Worker:
         self.pipeline = Pipeline(config)
         self.clock = clock
         self.sources = {s.id: s for s in config.sources}
-        self.drivers = DRIVERS.copy()
+        self.drivers = {**DRIVERS, "staff": Staff}
         for plugin in entry_points(group="excerpt.sources"):
             if plugin.name not in self.drivers and any(
                 s.driver == plugin.name for s in config.sources
@@ -77,7 +126,7 @@ class Worker:
             if not job:
                 return None
             job.token = uuid4().hex
-            job.due = now + LEASE
+            job.due = now + (900 if self.sources[job.id].driver == "staff" else LEASE)
             return job
 
     def owned(self, db, job):
@@ -92,6 +141,26 @@ class Worker:
         if not job:
             return None
         s = self.sources[job.id]
+        started = int(self.clock())
+        tick = time.monotonic()
+        self.min_batch = BATCH[self.config.power]
+        result = self.process(job, s)
+        if not result.get("skipped"):
+            with self.store.transaction() as db:
+                db.add(
+                    SourceRun(
+                        id=job.token,
+                        source=s.id,
+                        started=started,
+                        status=result["status"],
+                        elapsed_seconds=time.monotonic() - tick,
+                        api_usd=s.estimated_api_usd,
+                        min_batch=self.min_batch,
+                    )
+                )
+        return result
+
+    def process(self, job, s):
         try:
             if s.scope == "enrichment":
                 with self.store.transaction() as db:
@@ -107,11 +176,21 @@ class Worker:
                             "status": "complete",
                             "skipped": "no_due_contacts",
                         }
-            driver = self.drivers[s.driver](s)
+            if s.driver == "staff":
+                with self.store.transaction(write=False) as db:
+                    cycle = db.scalar(
+                        select(func.count())
+                        .select_from(SourceRun)
+                        .filter_by(source=s.id, status="complete")
+                    )
+                driver = self.drivers[s.driver](s, cycle)
+            else:
+                driver = self.drivers[s.driver](s)
             cursor = job.progress if driver.fingerprint == job.fingerprint else 0
             stream = driver.rows(cursor)
-            size = BATCH[self.config.power]
             while True:
+                size, pause = capacity(self.config.power)
+                self.min_batch = min(size, self.min_batch)
                 rows = list(islice(stream, size))
                 now = int(self.clock())
                 with self.store.transaction() as db:
@@ -120,6 +199,8 @@ class Worker:
                         return {"source": s.id, "status": "lease_lost"}
                     if cursor == 0:
                         active.accepted = active.rejected = 0
+                    if s.driver == "staff":
+                        replace_roster(db, s, driver, now)
                     for cursor, raw in rows:
                         try:
                             parsed = parse(raw)
@@ -129,6 +210,23 @@ class Worker:
                             result = self.pipeline.apply(db, parsed, s, now)
                         if result == "accepted":
                             active.accepted += 1
+                            if isinstance(parsed, Profile):
+                                if not db.get(SourcePerson, (s.id, parsed.person)):
+                                    db.add(
+                                        SourcePerson(source=s.id, person=parsed.person)
+                                    )
+                                if s.driver == "staff":
+                                    db.add(
+                                        StaffProof(
+                                            source=s.id,
+                                            person=parsed.person,
+                                            company=parsed.company,
+                                            title=parsed.title,
+                                            observed=int(parsed.observed.timestamp()),
+                                            roster=s.path,
+                                            bio=str(parsed.url),
+                                        )
+                                    )
                         else:
                             active.rejected += 1
                     active.progress = cursor
@@ -166,9 +264,17 @@ class Worker:
                             "status": "complete",
                             "accepted": active.accepted,
                             "skipped_or_partial": active.rejected,
+                            **(
+                                {
+                                    "bios": dict(driver.outcomes),
+                                    "company_contacts": len(driver.channels),
+                                }
+                                if s.driver == "staff"
+                                else {}
+                            ),
                         }
-                if self.config.power == "low":
-                    time.sleep(0.05)
+                if pause:
+                    time.sleep(pause)
         except Exception as error:  # noqa: BLE001 - isolate failures across untrusted source adapters
             # No raw input, database DSN, tokens or URLs in worker errors.
             with self.store.transaction() as db:

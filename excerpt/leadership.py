@@ -19,6 +19,8 @@ ROLE = re.compile(
     r"^(?:(?:co[- ]?)?founder|(?:co[- ]?)?chief\b|(?:co[- ]?)?c[a-z]{1,3}o\b|"
     r"(?:executive |senior |group |global |regional )?(?:vice president|president|director|head of|general manager|managing director)|"
     r"[se]?vp\b|general counsel|(?:senior |staff |principal )?(?:software |product |engineering |sales |marketing )?(?:engineer|manager|designer)|"
+    r"(?:senior |enterprise |strategic )?(?:account (?:executive|manager)|(?:sales|business) development representative|sales representative|solutions engineer)\b|"
+    r"(?:lead |senior |staff |principal )?(?:(?:back[- ]?end|front[- ]?end|full[- ]?stack|software|data|platform|devops) (?:engineer|developer)|software engineering manager|tech lead)\b|"
     r"(?:executive )?chair(?:man|woman|person)?\b)",
     re.IGNORECASE,
 )
@@ -151,7 +153,23 @@ def extract(page, company):
         if not isinstance(objects, list):
             continue
         for obj in objects:
-            if not isinstance(obj, dict) or obj.get("@type") != "Person":
+            if not isinstance(obj, dict) or obj.get("endDate"):
+                continue
+            if obj.get("@type") == "Organization" and obj.get("name") == company:
+                employees = obj.get("employee", [])
+                for person in employees if isinstance(employees, list) else [employees]:
+                    if (
+                        isinstance(person, dict)
+                        and person.get("@type") == "Person"
+                        and not person.get("endDate")
+                        and "worksFor" not in person
+                    ):
+                        add(
+                            person.get("name"),
+                            person.get("jobTitle"),
+                            "organization_employee",
+                        )
+            if obj.get("@type") != "Person":
                 continue
             org = obj.get("worksFor")
             if (
@@ -179,12 +197,38 @@ def extract(page, company):
             if HISTORY.search(heading):
                 excluded = True
             elif re.search(
-                r"\b(leadership|executives?|management|our team|team members)\b",
+                r"\b(leadership|executives?|management|our team|meet the team|team members)\b",
                 heading,
                 re.IGNORECASE,
             ):
                 excluded = False
-        if excluded or node.tag not in {
+        if excluded:
+            continue
+        if node.tag == "dt":
+            title = node.getnext()
+            if (
+                title is not None
+                and title.tag == "dd"
+                and not (title.getnext() is not None and title.getnext().tag == "dd")
+            ):
+                add(" ".join(node.itertext()), " ".join(title.itertext()), "definition")
+            continue
+        if (node.get("itemtype") or "").rstrip("/") in (
+            "https://schema.org/Person",
+            "http://schema.org/Person",
+        ):
+            names = node.xpath('.//*[@itemprop="name"]')
+            titles = node.xpath('.//*[@itemprop="jobTitle"]')
+            if len(names) == len(titles) == 1 and not node.xpath(
+                './/*[@itemscope or @itemprop="worksFor" or @itemprop="endDate"]'
+            ):
+                add(
+                    " ".join(names[0].itertext()),
+                    " ".join(titles[0].itertext()),
+                    "microdata",
+                )
+            continue
+        if node.tag not in {
             "div",
             "li",
             "section",
@@ -198,6 +242,28 @@ def extract(page, company):
             continue
         if len(node) < 2 or len(node) > 10:
             continue
+        if node.xpath(
+            './/*[@itemtype="https://schema.org/Person" or @itemtype="http://schema.org/Person"]'
+        ):
+            continue
+        if (
+            len(node) == 2
+            and node[0].tag in ("h2", "h3", "h4", "strong", "td", "th")
+            and node[1].tag in ("p", "span", "td", "small", "h4")
+            and not (node.text or "").strip()
+            and not (node[0].tail or "").strip()
+            and not (node[1].tail or "").strip()
+            and all(
+                el.tag in ("span", "strong", "a", "em", "b", "i")
+                for kid in node
+                for el in kid.iterdescendants()
+            )
+        ):
+            parts = [clean(" ".join(kid.itertext())) for kid in node]
+            pair = card(parts, company)
+            if pair and not HISTORY.search(parts[1]):
+                add(*pair, "card")
+                continue
         parts = []
         for text in node.itertext():
             if text.strip():

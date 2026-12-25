@@ -144,3 +144,48 @@ class Store:
             if self.local and write:
                 db.connection().exec_driver_sql("BEGIN IMMEDIATE")
             yield db
+
+
+class StaffProof(Base):
+    __tablename__ = "staff_proofs"
+    source: M[str] = field(primary_key=True)
+    person: M[str] = field(
+        ForeignKey("people.id", ondelete="CASCADE"), primary_key=True
+    )
+    company: M[str]
+    title: M[str]
+    observed: M[int]
+    roster: M[str]
+    bio: M[str]
+
+
+class CompanyChannel(Base):
+    __tablename__ = "company_channels"
+    source: M[str] = field(primary_key=True)
+    kind: M[str] = field(primary_key=True)
+    value: M[str] = field(primary_key=True)
+    company: M[str]
+    country: M[str]
+    url: M[str]
+    observed: M[int]
+
+
+class SourcePerson(Base):
+    """One membership per source, irrespective of refresh count."""
+
+    __tablename__ = "source_people"
+    source: M[str] = field(primary_key=True)
+    person: M[str] = field(
+        ForeignKey("people.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+
+
+class SourceRun(Base):
+    __tablename__ = "source_runs"
+    id: M[str] = field(primary_key=True)
+    source: M[str] = field(index=True)
+    started: M[int]
+    status: M[str]
+    elapsed_seconds: M[float]
+    api_usd: M[float]
+    min_batch: M[int]

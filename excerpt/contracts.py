@@ -210,6 +210,7 @@ class Source(Strict):
     path: str
     permission: Text
     authority: int = Field(ge=1, le=100)
+    estimated_api_usd: float = Field(default=0, ge=0)
     every_seconds: int = Field(default=86400, ge=60)
     scope: Literal["profiles", "signals", "intent", "enrichment", "verification"]
     # operator-reviewed organization mapping for a publisher's own staff page
@@ -234,7 +235,24 @@ class Settings(Strict):
             raise ValueError("duplicate source id")
         from urllib.parse import urlsplit
 
-        hosts = [urlsplit(s.path).hostname for s in self.sources if s.driver == "https"]
+        hosts = [
+            urlsplit(s.path).hostname
+            for s in self.sources
+            if s.driver in ("https", "staff")
+        ]
+        for s in self.sources:
+            if s.driver == "staff":
+                org = s.organization
+                if (
+                    s.scope != "profiles"
+                    or s.every_seconds < 86400
+                    or org.get("country") not in self.countries
+                ):
+                    raise ValueError(
+                        "Staff requires daily or slower profile refresh in a configured market"
+                    )
+                for k in ("name", "domain", "id"):
+                    TypeAdapter(Key if k == "id" else Text).validate_python(org.get(k))
         if len(hosts) != len(set(hosts)):
             raise ValueError("only one scheduled staff page per host")
         if not self.intent_connected and any(s.scope == "intent" for s in self.sources):

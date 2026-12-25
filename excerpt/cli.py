@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import multiprocessing
 import os
 import re
 import time
@@ -14,6 +15,7 @@ from .pipeline import Pipeline, suppress
 from .schema import (
     Block,
     Company,
+    CompanyChannel,
     Contact,
     Employment,
     Evidence,
@@ -21,6 +23,8 @@ from .schema import (
     Need,
     Person,
     Signal,
+    SourcePerson,
+    SourceRun,
     Store,
 )
 from .worker import Worker
@@ -79,12 +83,65 @@ def search(db, query, limit):
     return db.scalars(stmt.order_by(Employment.person).limit(limit))
 
 
+def metrics(db):
+    totals = dict(
+        db.execute(
+            select(SourcePerson.source, func.count()).group_by(SourcePerson.source)
+        ).all()
+    )
+    for name, runs, failures, seconds, usd, batch in db.execute(
+        select(
+            SourceRun.source,
+            func.count(),
+            func.count().filter(SourceRun.status != "complete"),
+            func.sum(SourceRun.elapsed_seconds),
+            func.sum(SourceRun.api_usd),
+            func.min(SourceRun.min_batch),
+        )
+        .group_by(SourceRun.source)
+        .order_by(SourceRun.source)
+    ):
+        n = totals.get(name, 0)
+        yield {
+            "source": name,
+            "attempts": runs,
+            "failed_or_lost": failures,
+            "unique_accepted_professionals": n,
+            "worker_seconds": round(seconds, 4),
+            "estimated_api_usd": round(usd, 6),
+            "min_batch": batch,
+            "unique_per_worker_hour": round(n * 3600 / seconds, 2) if seconds else None,
+        }
+
+
+def consume_child(url, cfg, mode):
+    return consume(Store(url), cfg, mode)
+
+
+def consume(store, cfg, mode):
+    worker = Worker(store, cfg)
+    failed = False
+    try:
+        while True:
+            result = worker.run_one()
+            if result:
+                emit(result)
+                failed |= result["status"] != "complete"
+            elif mode == "run":
+                return int(failed)
+            else:
+                time.sleep(5)
+    except KeyboardInterrupt:
+        return 130
+
+
 def main():
     arg = argparse.ArgumentParser(prog="excerpt")
     arg.add_argument("--config", default="examples/demo.toml")
     arg.add_argument("--power", choices=["low", "balanced", "high"])
+    arg.add_argument("--workers", type=int, default=1)
     sub = arg.add_subparsers(dest="cmd", required=True)
-    for cmd in ("run", "watch", "status", "export"):
+    for cmd in ("run", "watch", "status", "export", "metrics", "company-contacts"):
         sub.add_parser(cmd)
     for cmd in ("inspect", "suppress"):
         sub.add_parser(cmd).add_argument("person")
@@ -99,7 +156,9 @@ def main():
     url = os.environ.get("EXCERPT_DATABASE_URL")
     if not url:
         Path("data").mkdir(exist_ok=True)
-        if any(s.driver == "discovery" for s in cfg.sources):
+        if any(s.driver == "staff" for s in cfg.sources):
+            url = "sqlite:///data/staff.sqlite"
+        elif any(s.driver == "discovery" for s in cfg.sources):
             url = "sqlite:///data/discovery.sqlite"
         else:
             url = "sqlite:///data/excerpt.sqlite"
@@ -107,23 +166,28 @@ def main():
     now = int(time.time())
     pipe = Pipeline(cfg)
     if args.cmd in ("watch", "run"):
-        worker = Worker(store, cfg)
-        failed = False
-        try:
-            while True:
-                result = worker.run_one()
-                if result:
-                    emit(result)
-                    failed |= result["status"] != "complete"
-                elif args.cmd == "run":
-                    return int(failed)
-                else:
-                    time.sleep(5)
-        except KeyboardInterrupt:
-            return 130
+        if args.workers == 1:
+            return consume(store, cfg, args.cmd)
+        if store.local or not 2 <= args.workers <= 32:
+            arg.error(
+                "Multiple workers require PostgreSQL and a worker count from 2 to 32"
+            )
+        store.engine.dispose()
+        with multiprocessing.get_context("spawn").Pool(args.workers) as pool:
+            return max(
+                pool.starmap(consume_child, [(url, cfg, args.cmd)] * args.workers)
+            )
 
     with store.transaction(write=args.cmd == "suppress") as db:
-        if args.cmd == "status":
+        if args.cmd == "metrics":
+            for row in metrics(db):
+                emit(row)
+        elif args.cmd == "company-contacts":
+            for row in report(
+                db, CompanyChannel, CompanyChannel.observed > now - 7 * 86400
+            ):
+                emit({**row, "status": "valid"})
+        elif args.cmd == "status":
             counts = {
                 c.__tablename__: db.scalar(select(func.count()).select_from(c))
                 for c in (Person, Company, Employment, Contact, Signal, Need, Block)

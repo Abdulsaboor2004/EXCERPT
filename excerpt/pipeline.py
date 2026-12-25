@@ -16,6 +16,7 @@ from .schema import (
     Need,
     Person,
     Signal,
+    StaffProof,
 )
 
 DAY = 86400
@@ -378,6 +379,22 @@ class Pipeline:
         if not role:
             return None
         evidence = db.get(Evidence, (pid, role.id + ":role"))
+        proof_data = {}
+        if pid.startswith("bio:"):
+            if not evidence:
+                return None
+            proof = db.get(StaffProof, (evidence.source, pid))
+            if (
+                not proof
+                or proof.observed <= now - 7 * DAY
+                or (proof.company, proof.title, proof.bio, proof.observed)
+                != (role.company, role.title, evidence.url, role.observed)
+            ):
+                return None
+            proof_data = {
+                "roster_source": proof.roster,
+                "verification_basis": "employer_roster_and_bio",
+            }
         if evidence and evidence.source in self.discovery_sources:
             from .discovery import active_reviews
 
@@ -452,6 +469,7 @@ class Pipeline:
             "started": role.started or None,
             "contacts": contacts,
             "role_source": evidence.url if evidence else None,
+            **proof_data,
             "role_observed_at": role.observed,
             "score": min(100, round(sum(factors.values()), 2)),
             "factors": factors,

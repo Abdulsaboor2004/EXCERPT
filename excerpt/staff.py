@@ -1,0 +1,227 @@
+"""Corroborate non-CEO roles on employer rosters and linked biography pages."""
+
+import re
+from collections import Counter, defaultdict
+from datetime import UTC, datetime
+from hashlib import sha256
+from http.client import HTTPException
+from urllib.parse import unquote, urljoin, urlsplit
+
+from lxml import etree, html
+
+from .contracts import normalize
+from .discovery import encoded
+from .leadership import (
+    HISTORY,
+    NEGATIVE,
+    clean,
+    extract,
+    identity,
+    name_ok,
+    role_ok,
+    target,
+)
+from .sources import Denied, PublicSite
+
+EXECUTIVE = re.compile(
+    r"\b(?:ceos?|chief executive|acting|interim|advisory|board member)\b", re.IGNORECASE
+)
+ALIASES = {
+    "chief financial officer": "cfo",
+    "chief technology officer": "cto",
+    "chief marketing officer": "cmo",
+    "chief operating officer": "coo",
+    "chief information officer": "cio",
+    "chief revenue officer": "cro",
+    "chief human resources officer": "chro",
+    "chief information security officer": "ciso",
+}
+
+
+def title_key(text):
+    value = identity(text).replace("&", "and").strip(" .")
+    for title, short in ALIASES.items():
+        if value in (title, title + " (" + short + ")"):
+            return short
+    return value
+
+
+def visible(page):
+    doc = html.document_fromstring(
+        page.encode(), parser=html.HTMLParser(no_network=True, encoding="utf-8")
+    )
+    for n in doc.xpath(
+        "//script|//style|//template|//svg|//noscript|//form|//*[@aria-hidden='true' or @hidden]"
+    ):
+        if n.getparent() is not None:
+            n.drop_tree()
+    return doc
+
+
+def linked_roles(page, org, url):
+    """Only accept an unambiguous link inside the same card or name heading."""
+    doc = visible(page)
+    rows = extract(page, org["name"])
+    anchors = defaultdict(set)
+    for a in doc.xpath("//a[@href]"):
+        parts = [clean(x) for x in a.itertext() if x.strip()]
+        if name_ok(" ".join(parts)):
+            parts = [" ".join(parts)]
+        if not parts or not name_ok(parts[0]):
+            continue
+        try:
+            link = target(urljoin(url, a.get("href")), org["domain"])
+            dest = urlsplit(link)
+            if (
+                dest.netloc != urlsplit(url).netloc
+                or link.rstrip("/") == url.rstrip("/")
+                or not re.fullmatch(r"/[a-zA-Z0-9_./-]+", dest.path)
+                or ".." in dest.path
+                or dest.path.startswith("//")
+            ):
+                continue
+        except ValueError:
+            continue
+        anchors[identity(parts[0])].add(link)
+    by_name = Counter(identity(i["name"]) for i in rows)
+    by_link = Counter(link for links in anchors.values() for link in links)
+    for row in rows:
+        name = identity(row["name"])
+        if (
+            by_name[name] != 1
+            or len(anchors[name]) != 1
+            or EXECUTIVE.search(row["title"])
+        ):
+            continue
+        link = next(iter(anchors[name]))
+        if by_link[link] == 1:
+            yield row, link
+
+
+def agrees(page, row):
+    doc = visible(page)
+    headings = doc.xpath("//h1")
+    if len(headings) != 1 or identity(" ".join(headings[0].itertext())) != identity(
+        row["name"]
+    ):
+        return False
+    title = headings[0].getnext()
+    if title is None or title.tag not in (
+        "p",
+        "div",
+        "span",
+        "h2",
+        "h3",
+        "h4",
+        "strong",
+    ):
+        return False
+    value = clean(title.text_content())
+    if len(title) and title[0].tag == "br" and title.text:
+        value = clean(title.text)
+    return bool(
+        role_ok(value)
+        and not NEGATIVE.search(value)
+        and not HISTORY.search(value)
+        and title_key(row["title"]) == title_key(value)
+    )
+
+
+def published(page, org):
+    """Published organization-level channels only. Never infer an employee's contact."""
+    found = set()
+    for a in visible(page).xpath("//a[@href]"):
+        scheme, _, path = a.get("href").partition(":")
+        if scheme.lower() not in {"mailto", "tel"}:
+            continue
+        value = unquote(path.partition("?")[0]).strip()
+        if scheme.lower() == "mailto":
+            if not re.fullmatch(
+                r"(?:sales|info|business|contact|hello|partnerships|enquiries|inquiries|press)@"
+                + re.escape(org["domain"]),
+                value,
+                re.IGNORECASE,
+            ):
+                continue
+            kind = "email"
+        else:
+            context = (
+                clean(a.getparent().text_content())[:220]
+                if a.getparent() is not None
+                else ""
+            )
+            if not re.search(
+                r"\b(sales|call us|contact us|switchboard|main office|general inquiries|reception)\b",
+                context,
+                re.IGNORECASE,
+            ):
+                continue
+            kind = "phone"
+        norm = normalize(kind, value, org["country"])
+        if norm:
+            found.add((kind, norm))
+    return sorted(found)
+
+
+def staff_id(org, role, link):
+    value = "|".join((org["id"], identity(role["name"]), link.rstrip("/")))
+    return "bio:" + sha256(value.encode()).hexdigest()
+
+
+class Staff:
+    def __init__(self, source, cycle=0):
+        org = source.organization
+        url = target(source.path, org["domain"])
+        budget = org.get("max_bios", 6)
+        if not isinstance(budget, int) or not 0 <= budget <= 12:
+            raise ValueError("Use a biography budget between 0 and 12")
+        site = PublicSite(url)
+        page = site.read(url)
+        self.channels = published(page, org)
+        self.records = []
+        self.outcomes = Counter()
+        roles = list(linked_roles(page, org, url))
+        self.outcomes["linked"] = len(roles)
+        offset = cycle * budget % max(len(roles), 1)
+        roles = roles[offset:] + roles[:offset]
+        self.deferred = {
+            staff_id(org, role, link): (role["title"], link)
+            for role, link in roles[budget:]
+        }
+        self.outcomes["deferred"] = len(self.deferred)
+        for role, link in roles[:budget]:
+            try:
+                bio = site.read(link)
+                if not agrees(bio, role):
+                    self.outcomes["disagreement"] += 1
+                    continue
+            except Denied as exc:
+                self.outcomes["denied"] += 1
+                if str(exc) not in {"HTTP 404", "HTTP 301", "HTTP 302", "robots"}:
+                    break
+                continue
+            except (OSError, ValueError, etree.Error, HTTPException):
+                self.outcomes["unavailable"] += 1
+                break
+            stamp = datetime.now(UTC).isoformat()
+            pid = staff_id(org, role, link)
+            self.records.append(
+                {
+                    "kind": "profile",
+                    "name": role["name"],
+                    "title": role["title"],
+                    "observed": stamp,
+                    "url": link,
+                    "company": org["id"],
+                    "person": pid,
+                    "country": org["country"],
+                    "company_name": org["name"],
+                    "sector": "business",
+                    "domain": org["domain"],
+                    "industry": org.get("industry"),
+                }
+            )
+        self.fingerprint = sha256(encoded(self.records)).hexdigest()
+
+    def rows(self, start):
+        yield from enumerate(self.records[start:], start + 1)

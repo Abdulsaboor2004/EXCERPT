@@ -97,58 +97,67 @@ def get(host, path, ip):
         connection.close()
 
 
-def fetch(url, follow=None):
-    parts = urlsplit(url)
-    if (
-        parts.scheme != "https"
-        or not parts.hostname
-        or parts.port not in (None, 443)
-        or parts.username is not None
-        or parts.password is not None
-        or parts.fragment
-        or parts.query
-    ):
-        raise Denied("invalid URL")
-    host = parts.hostname
-    answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
-    addresses = [ip_address(a[4][0]) for a in answers]
-    if not addresses or any(not ip.is_global or ip.is_multicast for ip in addresses):
-        raise Denied("nonpublic address")
-    ip = str(addresses[0])
-    robots = RobotFileParser()
-    robots.parse(get(host, "/robots.txt", ip).splitlines())
-    rate = robots.request_rate(AGENT)
-    delay = max(
-        2,
-        robots.crawl_delay(AGENT) or 0,
-        rate.seconds / max(rate.requests, 1) if rate else 0,
-    )
+class PublicSite:
+    """One DNS pin, robots policy and pacing interval per employer run."""
 
-    def read_page(address):
+    def __init__(self, url):
+        parts = urlsplit(url)
+        if (
+            parts.scheme != "https"
+            or not parts.hostname
+            or parts.port not in (None, 443)
+            or parts.username is not None
+            or parts.password is not None
+            or parts.fragment
+            or parts.query
+        ):
+            raise Denied("invalid URL")
+        self.origin = parts.netloc
+        self.host = parts.hostname
+        answers = socket.getaddrinfo(self.host, 443, type=socket.SOCK_STREAM)
+        addresses = [ip_address(a[4][0]) for a in answers]
+        if not addresses or any(
+            not ip.is_global or ip.is_multicast for ip in addresses
+        ):
+            raise Denied("nonpublic address")
+        self.ip = str(addresses[0])
+        self.robots = RobotFileParser()
+        self.robots.parse(get(self.host, "/robots.txt", self.ip).splitlines())
+        rate = self.robots.request_rate(AGENT)
+        self.delay = max(
+            2,
+            self.robots.crawl_delay(AGENT) or 0,
+            rate.seconds / max(rate.requests, 1) if rate else 0,
+        )
+
+    def read(self, address):
         dest = urlsplit(address)
         if (
             dest.scheme != "https"
-            or dest.netloc != parts.netloc
+            or dest.netloc != self.origin
             or dest.query
             or dest.fragment
             or not dest.path.startswith("/")
             or dest.path.startswith("//")
         ):
             raise Denied("invalid link")
-        if not robots.can_fetch(AGENT, address) or delay > 30:
+        if not self.robots.can_fetch(AGENT, address) or self.delay > 30:
             raise Denied("robots")
-        time.sleep(delay)
-        page = get(host, dest.path, ip)
+        time.sleep(self.delay)
+        page = get(self.host, dest.path, self.ip)
         if "captcha" in page.lower():
             raise Denied("challenge")
         return page
 
-    page = read_page(url if parts.path else url + "/")
+
+def fetch(url, follow=None):
+    site = PublicSite(url)
+    page = site.read(url if urlsplit(url).path else url + "/")
     if follow:
         link = follow(page)
         if not link:
             raise Denied("no_team_link")
-        return read_page(link)
+        return site.read(link)
     return page
 
 
