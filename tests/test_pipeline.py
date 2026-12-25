@@ -1,10 +1,8 @@
 import json
-import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
-from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -23,7 +21,6 @@ from excerpt.schema import (
     Need,
     Person,
     Signal,
-    Store,
 )
 from excerpt.sources import DRIVERS, Denied, fetch
 from excerpt.worker import LEASE, Worker
@@ -36,29 +33,6 @@ PROFILE = json.loads((ROOT / "examples/profiles.jsonl").read_text().splitlines()
 @pytest.fixture
 def cfg():
     return Settings.read(ROOT / "examples/demo.toml")
-
-
-@pytest.fixture
-def store(tmp_path, monkeypatch):
-    # PG tests use a unique schema and never clear the caller's database.
-    url = os.environ.get("EXCERPT_TEST_POSTGRES")
-    if not url:
-        obj = Store("sqlite:///" + str(tmp_path / "test.sqlite"))
-        yield obj
-        obj.engine.dispose()
-        return
-    import psycopg
-
-    schema = "pilot_" + uuid4().hex
-    with psycopg.connect(url, autocommit=True) as conn:
-        conn.execute("CREATE SCHEMA " + schema)
-        try:
-            monkeypatch.setenv("PGOPTIONS", f"-c search_path={schema}")
-            obj = Store(url)
-            yield obj
-            obj.engine.dispose()
-        finally:
-            conn.execute("DROP SCHEMA " + schema + " CASCADE")
 
 
 def count(db, model):
