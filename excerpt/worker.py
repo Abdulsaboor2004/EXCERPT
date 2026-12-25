@@ -12,7 +12,17 @@ from sqlalchemy import case, delete, exists, func, select, update
 
 from .contracts import Profile, parse
 from .pipeline import Pipeline, lock
-from .schema import CompanyChannel, Job, Need, SourcePerson, SourceRun, StaffProof
+from .resolution import apply_staff
+from .schema import (
+    CompanyChannel,
+    Job,
+    Need,
+    RosterDigest,
+    SourcePerson,
+    SourceRun,
+    StaffIdentity,
+    StaffProof,
+)
 from .sources import DRIVERS, Denied
 from .staff import Staff
 
@@ -44,11 +54,15 @@ def capacity(power):
 def replace_roster(db, s, driver, now):
     # The staff driver caps biographies at 12, below the minimum atomic batch.
     db.execute(delete(CompanyChannel).where(CompanyChannel.source == s.id))
+    deferred = {}
+    for local_id, detail in driver.deferred.items():
+        alias = db.get(StaffIdentity, local_id)
+        deferred[alias.person if alias else local_id] = detail
     for proof in db.scalars(select(StaffProof).where(StaffProof.source == s.id)):
         if (
             proof.roster != s.path
             or proof.observed <= now - 7 * 86400
-            or driver.deferred.get(proof.person) != (proof.title, proof.bio)
+            or deferred.get(proof.person) != (proof.title, proof.bio)
         ):
             db.delete(proof)
     db.flush()
@@ -200,6 +214,21 @@ class Worker:
                     if cursor == 0:
                         active.accepted = active.rejected = 0
                     if s.driver == "staff":
+                        if driver.digest and rows:
+                            lock(db, "roster:" + driver.digest)
+                            mirror = db.scalar(
+                                select(RosterDigest).where(
+                                    RosterDigest.digest == driver.digest,
+                                    RosterDigest.source != s.id,
+                                    RosterDigest.observed > now - 7 * 86400,
+                                )
+                            )
+                            if mirror:
+                                driver.outcomes["mirrored_roster"] = len(rows)
+                                driver.channels = []
+                                driver.deferred = {}
+                                active.rejected = len(rows)
+                                rows = []
                         replace_roster(db, s, driver, now)
                     for cursor, raw in rows:
                         try:
@@ -207,7 +236,22 @@ class Worker:
                         except ValidationError:
                             result = "malformed"
                         else:
-                            result = self.pipeline.apply(db, parsed, s, now)
+                            if s.driver == "staff":
+                                local = parsed.person
+                                result = apply_staff(
+                                    db,
+                                    self.pipeline,
+                                    parsed,
+                                    s,
+                                    now,
+                                    driver.references.get(local),
+                                )
+                                if result == "identity_conflict":
+                                    driver.outcomes[result] += 1
+                                if result == "accepted" and parsed.person != local:
+                                    driver.outcomes["resolved_alias"] += 1
+                            else:
+                                result = self.pipeline.apply(db, parsed, s, now)
                         if result == "accepted":
                             active.accepted += 1
                             if isinstance(parsed, Profile):
@@ -229,6 +273,12 @@ class Worker:
                                     )
                         else:
                             active.rejected += 1
+                    if s.driver == "staff" and active.accepted and driver.digest:
+                        db.merge(
+                            RosterDigest(
+                                source=s.id, digest=driver.digest, observed=now
+                            )
+                        )
                     active.progress = cursor
                     active.fingerprint = driver.fingerprint
                     active.due = now + LEASE

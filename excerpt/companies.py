@@ -65,7 +65,7 @@ class SamePublisher(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def download(region, root, limit):
+def download(region, root, limit, *, meter=None):
     if not REGION.fullmatch(region):
         raise ValueError("Use a Geofabrik region path")
     path = root / (region.replace("/", "_") + ".osm.pbf")
@@ -81,7 +81,9 @@ def download(region, root, limit):
             raise ValueError("Check bulk size or response")
         with tempfile.NamedTemporaryFile(dir=root, delete=False) as tmp:
             try:
-                while chunk := response.read(1024 * 1024):
+                while chunk := response.read(min(1024 * 1024, limit - tmp.tell() + 1)):
+                    if meter:
+                        meter(len(chunk))
                     if tmp.tell() + len(chunk) > limit:
                         raise ValueError("Bulk size limit")
                     tmp.write(chunk)
@@ -157,6 +159,12 @@ def osm_rows(path, country):
             continue
         found = business(obj.tags)
         if found:
+            website = (
+                obj.tags.get("website") or obj.tags.get("contact:website")
+            ).strip()
+            hostname = urlsplit(
+                website if "://" in website else "https://" + website
+            ).hostname
             yield (
                 *found,
                 f"https://www.openstreetmap.org/{obj.type_str()}/{obj.id}".replace(
@@ -164,6 +172,7 @@ def osm_rows(path, country):
                 )
                 .replace("/w/", "/way/")
                 .replace("/r/", "/relation/"),
+                hostname.lower().rstrip("."),
             )
 
 
@@ -173,12 +182,17 @@ def refresh(db, region, country, rows):
         raise ValueError("Invalid market or region")
     with db:
         db.execute("DELETE FROM observations WHERE region=?", (region,))
+        db.execute("DELETE FROM origins WHERE region=?", (region,))
         n = 0
-        for domain, name, sector, url in rows:
-            db.execute(
+        for domain, name, sector, url, *origin in rows:
+            inserted = db.execute(
                 "INSERT OR IGNORE INTO observations VALUES(?,?,?,?,?,?)",
                 (region, country, domain, name, sector, url),
             )
+            if inserted.rowcount and origin and origin[0] in {domain, "www." + domain}:
+                db.execute(
+                    "INSERT INTO origins VALUES(?,?,?)", (region, domain, origin[0])
+                )
             n += 1
         if not n:
             raise ValueError("No matching offices, prior region retained")
@@ -198,6 +212,7 @@ def init(db):
       region TEXT,country TEXT,domain TEXT,name TEXT,sector TEXT,url TEXT,
       PRIMARY KEY(region,country,domain)) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS markets ON observations(country,domain);
+    CREATE TABLE IF NOT EXISTS origins(region TEXT,domain TEXT,hostname TEXT,PRIMARY KEY(region,domain)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS imports(region TEXT PRIMARY KEY,processed INTEGER,matched INTEGER,attribution TEXT);
     CREATE VIEW IF NOT EXISTS candidates AS SELECT country,domain,name,sector,url,region
       FROM (SELECT *,row_number() OVER(PARTITION BY country,domain ORDER BY region) AS seq FROM observations)

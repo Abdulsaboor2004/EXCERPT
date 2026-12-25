@@ -11,7 +11,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 
 from .contracts import Settings
-from .pipeline import Pipeline, suppress
+from .pipeline import Pipeline, fresh_proof, suppress
 from .schema import (
     Block,
     Company,
@@ -64,7 +64,10 @@ def search(db, query, limit):
             )
             .label("rank"),
         )
-        .where(Employment.ended.is_(None))
+        .where(
+            Employment.ended.is_(None),
+            ~Employment.person.startswith("bio:") | fresh_proof(int(time.time())),
+        )
         .subquery()
     )
     stmt = (

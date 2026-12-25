@@ -16,6 +16,7 @@ from .schema import (
     Need,
     Person,
     Signal,
+    StaffIdentity,
     StaffProof,
 )
 
@@ -35,22 +36,47 @@ def lock(db, *keys):
             )
 
 
-def current(db, person):
+def fresh_proof(at):
+    return (
+        select(StaffProof.person)
+        .where(
+            StaffProof.person == Employment.person,
+            StaffProof.company == Employment.company,
+            StaffProof.title == Employment.title,
+            StaffProof.observed == Employment.observed,
+            StaffProof.observed > at - 7 * DAY,
+        )
+        .exists()
+    )
+
+
+def current(db, person, at=None):
+    query = select(Employment).where(
+        Employment.person == person, Employment.ended.is_(None)
+    )
+    if at is not None and person.startswith("bio:"):
+        query = query.where(fresh_proof(at))
     return db.scalar(
-        select(Employment)
-        .where(Employment.person == person, Employment.ended.is_(None))
-        .order_by(
+        query.order_by(
             Employment.started.desc(),
             Employment.authority.desc(),
             Employment.observed.desc(),
             Employment.id,
-        )
-        .limit(1)
+        ).limit(1)
     )
 
 
 def suppress(db, person, now):
+    alias = db.get(StaffIdentity, person)
+    if alias:
+        person = alias.person
     lock(db, "p:" + person)
+    for entry in db.scalars(
+        select(StaffIdentity).where(StaffIdentity.person == person)
+    ):
+        db.merge(Block(digest=key("person", entry.local_id), added=now))
+        if entry.reference:
+            db.merge(Block(digest=key("staff-reference", entry.reference), added=now))
     db.merge(Block(digest=key("person", person), added=now))
     row = db.get(Person, person)
     if row:
@@ -375,7 +401,7 @@ class Pipeline:
         return "accepted"
 
     def describe(self, db, pid, now):
-        role = current(db, pid)
+        role = current(db, pid, now)
         if not role:
             return None
         evidence = db.get(Evidence, (pid, role.id + ":role"))

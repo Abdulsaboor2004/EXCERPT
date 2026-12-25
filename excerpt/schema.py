@@ -189,3 +189,23 @@ class SourceRun(Base):
     elapsed_seconds: M[float]
     api_usd: M[float]
     min_batch: M[int]
+
+
+class StaffIdentity(Base):
+    """Local biography IDs retain their original employer provenance."""
+
+    __tablename__ = "staff_identities"
+    local_id: M[str] = field(primary_key=True)
+    person: M[str] = field(ForeignKey("people.id", ondelete="CASCADE"), index=True)
+    source: M[str]
+    company: M[str]
+    reference: M[str | None] = field(index=True)
+
+
+class RosterDigest(Base):
+    """Detect large rosters republished on several domains."""
+
+    __tablename__ = "roster_digests"
+    source: M[str] = field(primary_key=True)
+    digest: M[str] = field(index=True)
+    observed: M[int]

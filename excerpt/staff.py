@@ -21,7 +21,7 @@ from .leadership import (
     role_ok,
     target,
 )
-from .sources import Denied, PublicSite
+from .sources import Denied, PublicSite, StructuredData
 
 EXECUTIVE = re.compile(
     r"\b(?:ceos?|chief executive|acting|interim|advisory|board member)\b", re.IGNORECASE
@@ -105,7 +105,28 @@ def agrees(page, row):
         row["name"]
     ):
         return False
-    title = headings[0].getnext()
+    h = headings[0]
+    title = h.getnext()
+    wrapper = h.getparent()
+    if (
+        wrapper is not None
+        and wrapper.tag in ("div", "header")
+        and wrapper[0] is h
+        and not (wrapper.text or "").strip()
+        and not (h.tail or "").strip()
+        and (
+            len(wrapper) == 1
+            or (
+                len(wrapper) == 2
+                and wrapper[1].tag == "ul"
+                and all(
+                    re.fullmatch("[A-Z]{2,3}", clean(item.text_content()))
+                    for item in wrapper[1]
+                )
+            )
+        )
+    ):
+        title = wrapper.getnext()
     if title is None or title.tag not in (
         "p",
         "div",
@@ -125,6 +146,65 @@ def agrees(page, row):
         and not HISTORY.search(value)
         and title_key(row["title"]) == title_key(value)
     )
+
+
+def bio_reference(page, role, org, link):
+    """Read only employer-supplied sameAs evidence. Never request an external profile."""
+    data = StructuredData()
+    data.feed(page)
+    people = [
+        o
+        for o in data.objects
+        if o.get("@type") == "Person"
+        and isinstance(o.get("name"), str)
+        and identity(o["name"]) == identity(role["name"])
+    ]
+    if not people:
+        return True, None
+    if len(people) != 1:
+        return False, None
+    obj = people[0]
+    employer = obj.get("worksFor")
+    if (
+        obj.get("endDate")
+        or (
+            obj.get("jobTitle")
+            and (
+                not isinstance(obj["jobTitle"], str)
+                or title_key(obj["jobTitle"]) != title_key(role["title"])
+            )
+        )
+        or (
+            employer
+            and (
+                not isinstance(employer, dict)
+                or employer.get("name") != org["name"]
+                or employer.get("endDate")
+            )
+        )
+    ):
+        return False, None
+    if (
+        not employer
+        or not obj.get("jobTitle")
+        or obj.get("url") != link
+        or employer.get("@type") != "Organization"
+    ):
+        return True, None
+    refs = obj.get("sameAs", [])
+    refs = refs if isinstance(refs, list) else [refs]
+    keys = set()
+    for url in refs:
+        if not isinstance(url, str):
+            continue
+        match = re.fullmatch(
+            r"https://(?:www\.)?linkedin\.com/in/([a-zA-Z0-9][-a-zA-Z0-9]{2,99})/?",
+            url,
+            re.IGNORECASE,
+        )
+        if match:
+            keys.add(sha256(("linkedin:in:" + match[1].lower()).encode()).hexdigest())
+    return len(keys) <= 1, next(iter(keys), None)
 
 
 def published(page, org):
@@ -168,6 +248,13 @@ def staff_id(org, role, link):
     return "bio:" + sha256(value.encode()).hexdigest()
 
 
+def roster_digest(roles):
+    labels = sorted(
+        {(identity(row["name"]), title_key(row["title"])) for row, _ in roles}
+    )
+    return sha256(encoded(labels)).hexdigest() if len(labels) >= 5 else None
+
+
 class Staff:
     def __init__(self, source, cycle=0):
         org = source.organization
@@ -179,8 +266,10 @@ class Staff:
         page = site.read(url)
         self.channels = published(page, org)
         self.records = []
+        self.references = {}
         self.outcomes = Counter()
         roles = list(linked_roles(page, org, url))
+        self.digest = roster_digest(roles)
         self.outcomes["linked"] = len(roles)
         offset = cycle * budget % max(len(roles), 1)
         roles = roles[offset:] + roles[:offset]
@@ -192,7 +281,8 @@ class Staff:
         for role, link in roles[:budget]:
             try:
                 bio = site.read(link)
-                if not agrees(bio, role):
+                consistent, reference = bio_reference(bio, role, org, link)
+                if not consistent or not agrees(bio, role):
                     self.outcomes["disagreement"] += 1
                     continue
             except Denied as exc:
@@ -205,6 +295,8 @@ class Staff:
                 break
             stamp = datetime.now(UTC).isoformat()
             pid = staff_id(org, role, link)
+            if reference:
+                self.references[pid] = reference
             self.records.append(
                 {
                     "kind": "profile",
