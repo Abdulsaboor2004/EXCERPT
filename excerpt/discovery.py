@@ -306,7 +306,6 @@ def prepare(source, offline=False, countries=None):
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     data = snapshot(root, source.organization["domains"], offline)
     approvals = reviews(root)
-    now = datetime.now(UTC)
     if countries is None:
         countries = set(source.organization.get("markets", PRIMARY))
     queue = candidates(data, countries)
@@ -314,10 +313,14 @@ def prepare(source, offline=False, countries=None):
         raise ValueError(
             "No matching roles in these markets. Inspect the input before replacing outputs."
         )
+    from .leadership import reconcile, resolve
+
+    team, automatic = reconcile(source, queue, data["retrieved"], offline)
+    now = datetime.now(UTC)
     accepted = []
     for item in queue:
         review = approvals.get((item["company"], item["person"]))
-        disposition, profile = decide(item, review, now)
+        disposition, profile = resolve(item, review, now)
         item["review"] = disposition
         if review:
             item["review_url"] = review["url"]
@@ -337,6 +340,9 @@ def prepare(source, offline=False, countries=None):
         confirmed_people=len({p["person"] for p in accepted}),
         countries=dict(Counter(x["country"] for x in accepted)),
     )
+    if automatic:
+        counts["leadership"] = automatic
+        save(root / "team.jsonl", b"".join(map(encoded, team)))
     save(root / "candidates.jsonl", b"".join(map(encoded, queue)))
 
     save(root / "summary.json", encoded(counts))
@@ -355,11 +361,13 @@ def active_reviews(source):
     valid = set()
     decisions = reviews(root)
     now = datetime.now(UTC)
-    for item in candidates(
-        snapshot_data, set(source.organization.get("markets", PRIMARY))
-    ):
+    from .leadership import reconcile, resolve
+
+    queue = candidates(snapshot_data, set(source.organization.get("markets", PRIMARY)))
+    reconcile(source, queue, snapshot_data["retrieved"], offline=True)
+    for item in queue:
         k = (item["company"], item["person"])
-        _, profile = decide(item, decisions.get(k), now)
+        _, profile = resolve(item, decisions.get(k), now)
         if profile:
             valid.add(
                 (

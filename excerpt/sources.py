@@ -1,4 +1,4 @@
-"""Source adapters yield (restart position, normalized row). No automatic link following."""
+"""Source adapters yield (restart position, normalized row). No HTTP redirects."""
 
 import hashlib
 import json
@@ -97,7 +97,7 @@ def get(host, path, ip):
         connection.close()
 
 
-def fetch(url):
+def fetch(url, follow=None):
     parts = urlsplit(url)
     if (
         parts.scheme != "https"
@@ -123,12 +123,32 @@ def fetch(url):
         robots.crawl_delay(AGENT) or 0,
         rate.seconds / max(rate.requests, 1) if rate else 0,
     )
-    if not robots.can_fetch(AGENT, url) or delay > 30:
-        raise Denied("robots")
-    time.sleep(delay)
-    page = get(host, parts.path or "/", ip)
-    if "captcha" in page.lower():
-        raise Denied("challenge")
+
+    def read_page(address):
+        dest = urlsplit(address)
+        if (
+            dest.scheme != "https"
+            or dest.netloc != parts.netloc
+            or dest.query
+            or dest.fragment
+            or not dest.path.startswith("/")
+            or dest.path.startswith("//")
+        ):
+            raise Denied("invalid link")
+        if not robots.can_fetch(AGENT, address) or delay > 30:
+            raise Denied("robots")
+        time.sleep(delay)
+        page = get(host, dest.path, ip)
+        if "captcha" in page.lower():
+            raise Denied("challenge")
+        return page
+
+    page = read_page(url if parts.path else url + "/")
+    if follow:
+        link = follow(page)
+        if not link:
+            raise Denied("no_team_link")
+        return read_page(link)
     return page
 
 
