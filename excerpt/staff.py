@@ -11,6 +11,7 @@ from lxml import etree, html
 
 from .contracts import normalize
 from .discovery import encoded
+from .languages import PROFILE_PREFIX, TITLE_PREFIX, TRANSLATIONS
 from .leadership import (
     HISTORY,
     NEGATIVE,
@@ -43,7 +44,7 @@ def title_key(text):
     for title, short in ALIASES.items():
         if value in (title, title + " (" + short + ")"):
             return short
-    return value
+    return TRANSLATIONS.get(value, value)
 
 
 def visible(page):
@@ -65,8 +66,9 @@ def linked_roles(page, org, url):
     anchors = defaultdict(set)
     for a in doc.xpath("//a[@href]"):
         parts = [clean(x) for x in a.itertext() if x.strip()]
-        if name_ok(" ".join(parts)):
-            parts = [" ".join(parts)]
+        label = PROFILE_PREFIX.sub("", " ".join(parts))
+        if name_ok(label):
+            parts = [label]
         if not parts or not name_ok(parts[0]):
             continue
         try:
@@ -101,9 +103,10 @@ def linked_roles(page, org, url):
 def agrees(page, row):
     doc = visible(page)
     headings = doc.xpath("//h1")
-    if len(headings) != 1 or identity(" ".join(headings[0].itertext())) != identity(
-        row["name"]
-    ):
+    if len(headings) != 1:
+        return False
+    name = PROFILE_PREFIX.sub("", clean(" ".join(headings[0].itertext())))
+    if identity(name) != identity(row["name"]):
         return False
     h = headings[0]
     title = h.getnext()
@@ -140,8 +143,11 @@ def agrees(page, row):
     value = clean(title.text_content())
     if len(title) and title[0].tag == "br" and title.text:
         value = clean(title.text)
+    value = TITLE_PREFIX.sub("", value)
     return bool(
-        role_ok(value)
+        role_ok(row["title"])
+        and not HISTORY.search(row["title"])
+        and role_ok(value)
         and not NEGATIVE.search(value)
         and not HISTORY.search(value)
         and title_key(row["title"]) == title_key(value)

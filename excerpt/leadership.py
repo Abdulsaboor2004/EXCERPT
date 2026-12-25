@@ -19,10 +19,10 @@ from .languages import HEADINGS, HISTORICAL, INACTIVE, ROLE_PREFIX
 ROLE = re.compile(
     "^" + ROLE_PREFIX + "|"
     r"^(?:(?:co[- ]?)?founder|(?:co[- ]?)?chief\b|(?:co[- ]?)?c[a-z]{1,3}o\b|"
-    r"(?:executive |senior |group |global |regional )?(?:vice president|president|director|head of|general manager|managing director)|"
+    r"(?:executive |senior |group |global |regional )?(?:vice president|president|director|head of|team lead\b|project manager\b|sales director\b|general manager|managing partner|managing director)|"
     r"[se]?vp\b|general counsel|(?:senior |staff |principal )?(?:software |product |engineering |sales |marketing )?(?:engineer|manager|designer)|"
     r"(?:senior |enterprise |strategic )?(?:account (?:executive|manager)|(?:sales|business) development representative|sales representative|solutions engineer)\b|"
-    r"(?:lead |senior |staff |principal )?(?:(?:back[- ]?end|front[- ]?end|full[- ]?stack|software|data|platform|devops) (?:engineer|developer)|software engineering manager|tech lead)\b|"
+    r"(?:lead |senior |staff |principal )?(?:(?:back[- ]?end|front[- ]?end|full[- ]?stack(?: software)?|software|data|platform|devops) (?:engineer|developer)|software engineering manager|tech lead)\b|"
     r"(?:executive )?chair(?:man|woman|person)?\b)",
     re.IGNORECASE,
 )
@@ -219,6 +219,26 @@ def extract(page, company):
                 excluded = False
         if excluded:
             continue
+        if node.tag in ("h2", "h3", "h4") and node.getparent() is not None:
+            # A short role label directly under a name may precede a longer biography.
+            parent = node.getparent()
+            label = node.getnext()
+            if (
+                parent.tag in ("div", "li", "article")
+                and len(parent) >= 3
+                and label is not None
+                and label.tag == "p"
+                and not (node.tail or "").strip()
+                and not len(label)
+                and len(parent.xpath(".//h2|.//h3|.//h4")) == 1
+                and not parent.xpath("ancestor-or-self::*[@itemscope]")
+                and not HISTORY.search(label.text_content())
+                and not parent.xpath(".//*[@itemprop='endDate']")
+            ):
+                name = " ".join(node.itertext())
+                title = label.text_content()
+                if (identity(name), identity(title)) not in pairs:
+                    add(name, title, "heading_label")
         if node.tag in ("li", "article"):
             headings = node.xpath(".//h2|.//h3|.//h4")
             if len(headings) == 1 and headings[0].getparent() is node:
