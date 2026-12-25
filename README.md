@@ -37,7 +37,7 @@ The search grammar accepts `[find] <title substring> in <country code> [with ema
 
 SQLite defaults to `data/excerpt.sqlite` under the working directory. Use a **separate database per customer and for the demo**. Supply `EXCERPT_DATABASE_URL` through the environment to select a different database. For example, use `sqlite:///data/pilot.sqlite` for a second local database or `postgresql://user@host/database` for PostgreSQL with credentials supplied securely. Use a dedicated schema and least-privileged account. The engine creates tables on first use. There is no automatic migration of existing tables.
 
-Initialize one process first. For parallel collection, launch additional workers with the same PostgreSQL database, source IDs, settings and immutable inputs. Each worker leases a separate source. Partition large feeds into independent files before scheduling. SQLite is intended for one process. The power setting changes the batch size from 20 to 100 or 400, in low, balanced and high modes respectively. Low mode pauses briefly after each full batch. It does not change publisher access rules.
+Partition large feeds into independent files before scheduling. See [parallel workers and metrics](#run-parallel-workers-and-measure-yield) for worker limits and database requirements.
 
 Docker users can run `docker compose up -d --build` and `docker compose exec worker python -m excerpt status`. The example uses a persistent volume, one CPU, a 512 MiB limit and restart-on-exit supervision. Stop with `docker compose down`. No ports are published.
 
@@ -85,6 +85,52 @@ The example configuration uses `data/discovery.sqlite` unless you explicitly set
 **Data credits and limits.** [Wikidata structured data](https://www.wikidata.org/wiki/Wikidata:Data_access) is available under CC0. EXCERPT normalizes company, industry and [CEO statements](https://www.wikidata.org/wiki/Property:P169). It extracts and normalizes homepage hosts from the [CNCF Cloud Native Landscape](https://github.com/cncf/landscape#license), licensed alternatively under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It excludes generated Crunchbase data, logos and third-party metadata. The catalog is used for matching only. Retain applicable attribution when sharing derived data. Company pages provide role evidence. Publication does not establish marketing permission or contact deliverability.
 
 This pilot covers selected technology sectors, English labels and up to 200 matching companies per query. It stops on empty or capped results rather than treating them as a complete refresh. It does not infer company contacts, job start dates, intent or automatic outreach permission. Check the local summary for counts before relying on a new source.
+
+## Discover company websites in bulk
+
+[All 147 API listings were screened](docs/api-audit.md). Two duplicate entries led to one usable dataset. EXCERPT can stream regional [Geofabrik extracts](https://download.geofabrik.de/) of [© OpenStreetMap contributors’ data](https://www.openstreetmap.org/copyright) into a separate directory. No subscription or API key is required.
+
+```sh
+umask 077
+python -m pip install -r requirements-bulk.txt
+python -m excerpt.companies --region europe/liechtenstein --country LI
+python -m excerpt.companies --region europe/luxembourg --country LU
+python -m excerpt.companies --region north-america/us/district-of-columbia --country US
+python -m excerpt.companies --export > data/osm/candidates.jsonl
+```
+
+Use a **single-country region** and its two-letter code. The operator supplies the country. Explicitly conflicting address tags are dropped. Each download is limited to 128 MiB by default. Check available disk and publisher sizes before increasing `--max-mib`. Files are cached for a day. Add `--pbf /path/to/region.osm.pbf` to process an existing extract offline, including a larger file. The region key controls which previous observations are replaced. Failed or empty imports leave the previous region intact.
+
+The SQLite view `candidates` in `data/osm/companies.sqlite` keeps one website host per country after removing the www prefix. It includes the OSM object link and source region. Filters require a named business office and exclude social links, known noncommercial tags, names and domains including .org. This can miss legitimate companies and still let irrelevant ones through. Multiple employers can share a host. Review candidates before adding any employer to [the staff configuration](examples/staff.toml). Bulk import never starts a crawl.
+
+Keep the OSM directory and attribution separate. The [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) applies to the underlying database. Preserve attribution and review applicable share-alike obligations before distributing or publicly using derivatives.
+
+## Check non-CEO employment and shared company contacts
+
+Review the employer URLs and allowed uses before running. Leave `EXCERPT_DATABASE_URL` unset for the separate local `data/staff.sqlite` database. For PostgreSQL, choose a dedicated database. Keep the same configuration for all commands.
+
+```sh
+umask 077
+excerpt --config examples/staff.toml run
+excerpt --config examples/staff.toml export > data/staff.jsonl
+excerpt --config examples/staff.toml company-contacts
+excerpt --config examples/staff.toml metrics
+```
+
+Each staff source maps one employer to its own HTTPS roster. The driver checks robots rules, pins the public address and paces same-host requests. It follows neither redirects nor login challenges. A daily budget of 0–12 biography links rotates across successful runs. The default is six. Use `watch` in place of `run` for scheduled refreshes. Keep a roster small enough to cover it within seven days.
+
+- The parser reads cards, tables, definition lists, split labels, Schema.org Person microdata and JSON-LD. It recognizes English executive, founder, director, manager, sales and engineering titles. It skips ambiguous links, historical labels and CEO claims in the staff flow.
+- A profile needs a unique name and link, a matching biography heading and a matching adjacent title. Only a small list of title aliases is normalized. Both pages are from **one employer**. The export includes the roster URL, biography URL and basis for the match. IDs use the employer, name and biography URL. A changed URL can create a second ID. Cross-employer identity resolution needs separate evidence.
+- The active export excludes missing or conflicting roles after a completed check. Unchanged deferred roles retain their original expiry. If the whole roster fails, existing evidence still expires after seven days. Historical records remain available for inspection. A missing page does not automatically establish a departure.
+- The separate company channel feed accepts explicit same-domain shared mailboxes and labeled business phone links. It reports normalized syntax or numbering-plan validity only. Delivery, ownership, consent and bounce rates are untested. It does not infer personal addresses, send messages or attach a switchboard to a person.
+
+## Run parallel workers and measure yield
+
+With a dedicated PostgreSQL database configured, run `excerpt --config examples/staff.toml --power balanced --workers 2 run`. Use `watch` for continuous scheduling. Multiple hosts can share the queue with identical configurations and source inputs. Workers lease different sources. A single roster stays with one worker. SQLite allows one worker. The standalone regional importer runs separately. Use one importer per directory.
+
+Low, balanced and high cap batches at 20, 100 and 400 rows. CPU load and available Linux memory can reduce a batch or add a pause. These are host-level readings. Use process or container limits for hard ceilings. Power settings never relax source limits.
+
+The `metrics` command groups recorded attempts by source. Unique counts include distinct fully accepted profile IDs since instrumentation began, even after evidence expires. Suppression removes the membership. Replays do not increase that count. Enrichment, event and partially accepted rows do not count. Never sum source counts to infer global uniqueness. Elapsed worker time includes network waits. The optional source field `estimated_api_usd` defaults to zero per attempt, including failed attempts. Estimates exclude compute, storage and bandwidth. Idle polls and abruptly terminated attempts are absent. The bulk command reports its own regional counts, elapsed seconds and API cost.
 
 ## Bring a source
 
