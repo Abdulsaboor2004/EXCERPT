@@ -25,6 +25,10 @@ The [regional pilot](docs/rollout.md) credits the [Geofabrik catalog](https://do
 
 Initial automated team-page candidates came from [Iantrek](https://iantrekmed.com/about), [MCA Andorra](https://mcaandorra.com/the-firm/team/), [PCC](https://www.pcc.com/team/) and [Vermont Systems](https://vermontsystems.com/team/). Later public website checks retain publisher URLs in the private qualification ledger. The new identity matcher uses [Schema.org sameAs](https://schema.org/sameAs) and a local digest of eligible publisher-declared profile references. LinkedIn did not supply data directly. Firecrawl and DataForSEO documentation informed the comparison, with links in the pilot report.
 
+The 25 December 2026 [multilingual pilot](docs/rollout.md#multilingual-discovery) links the original pages of Zühlke, Meder, Welko, ABS GmbH, Ubicentrex, xCore, Rovecom, Rompslomp, BinaStar and Jayda. We counted candidate roles and excluded challenge responses. Each publisher retains rights to its pages. No license for republication is assumed.
+
+[Scrapy's Protego contributors](https://github.com/scrapy/protego) provide the robots parser (0.7.0, BSD-3-Clause). The navigation design draws on the IETF's [Robots Exclusion Protocol](https://www.rfc-editor.org/rfc/rfc9309) and the [OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html). [Firecrawl and contributors](https://github.com/firecrawl/firecrawl) provide the hosted comparison and [v2 response format](https://docs.firecrawl.dev/api-reference/endpoint/scrape). The comparison tool reads local files. [Monid](https://monid.ai/tools/ai) was evaluated from published terms only.
+
 ## Employer evidence publishers
 
 Links below credit the publishing sites used for manual review. Some original URLs identify individuals. The private review ledger retains those exact URLs alongside the decisions. The two HP entries share a publisher. A contrary finding also deserves attribution.

@@ -5,3 +5,4 @@ SQLAlchemy==2.0.59
 psycopg[binary]==3.3.11
 PyYAML==6.0.5
 lxml==6.2.1
+Protego==0.7.0

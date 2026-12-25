@@ -88,7 +88,9 @@ This pilot covers selected technology sectors, English labels and up to 200 matc
 
 ## Regional discovery, team pages and sustained testing
 
-[Regional rollout and benchmark instructions](docs/rollout.md) cover the 100-entry manifest, automatic employer qualification, team-page review, sales and engineering checks, cross-company identity matching and the 24-hour measurement process.
+[Regional rollout and benchmark instructions](docs/rollout.md) cover the 100-entry manifest, automatic employer qualification, multilingual team-page scoring, sales and engineering checks, cross-company identity matching and the 24-hour measurement process.
+
+Directory qualification accepts up to two HTTPS redirects within the recorded domain and its exact www alias. The staff worker still requires direct links. Review the [ranking rules and pilot results](docs/rollout.md#multilingual-discovery) before selecting rosters. Run `excerpt --config examples/roles.toml status` to inspect pending biography checks. The queue persists across restarts and shares the existing per-employer request budget.
 
 ## Discover company websites in bulk
 
