@@ -1,0 +1,16 @@
+power = "low"
+
+[[sources]]
+id = "staff-doit"
+driver = "staff"
+path = "https://www.doit.com/meet"
+scope = "profiles"
+authority = 80
+permission = "Public DoiT roster and linked biographies. Check reuse terms before deployment."
+[sources.organization]
+id = "employer:doit.com"
+name = "DoiT"
+industry = "Cloud computing"
+country = "US"
+domain = "doit.com"
+max_bios = 8
