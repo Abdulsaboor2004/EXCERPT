@@ -39,6 +39,36 @@ Initialize one process first. For parallel collection, launch additional workers
 
 Docker users can run `docker compose up -d --build` and `docker compose exec worker python -m excerpt status`. The example uses a persistent volume, one CPU, a 512 MiB limit and restart-on-exit supervision. Stop with `docker compose down`. No ports are published.
 
+## Discover real executive roles
+
+Use Python 3.12 and install the current requirements in your virtual environment. This workflow needs no API keys. Discovery is separate from the synthetic demo.
+
+```sh
+python -m pip install -r requirements.txt
+python -m excerpt.discovery
+python -m excerpt.discovery --offline
+```
+
+The first command after setup downloads a public technology vendor catalog and runs two bounded Wikidata queries. The second reuses the private snapshot without network traffic. See [the discovery config](examples/discovery.toml) to change the supplementary B2B domains. Use one collector per snapshot directory.
+
+1. Open `data/discovery/candidates.jsonl` locally. The collector checks for a best-ranked CEO statement without an end date, excludes recorded deaths and company dissolutions, and groups duplicate company–person pairs. A country is a company country, not the person's residence. A catalog match alone cannot establish a current job.
+2. Check the employer's public leadership page or a current announcement. Confirm the exact person, organization and role. For example, substitute the actual IDs, evidence URL and two-letter company country in the commands below. Use `--co-ceo` for a shared CEO role. Reject conflicting records with `--reject` in place of `--confirm`. Leave uncertain rows pending.
+3. Run the due importer. Only matching affirmative reviews become profiles. On a fresh installation there are zero confirmed profiles until the operator reviews some. New decisions after a completed import take effect on the next due run. An expired or rejected review is excluded from fresh exports even while the original database row remains for history.
+
+```sh
+python -m excerpt.discovery --confirm wd:Q100 wd:Q101 --country US --url https://example.com/leadership
+python -m excerpt --config examples/discovery.toml run
+python -m excerpt --config examples/discovery.toml status
+python -m excerpt --config examples/discovery.toml export > data/discovery/professionals.jsonl
+python -m excerpt --config examples/discovery.toml watch
+```
+
+The example configuration uses `data/discovery.sqlite` unless you explicitly set `EXCERPT_DATABASE_URL`. Use the same config for every operation. Reviews expire after 30 days. Watch schedules daily discovery while the process is running and caches successful snapshots for 24 hours. Stop with Ctrl+C. No background service is installed. Keep snapshots, reviews, exports and databases private. Suppression prevents database reimport by person ID. Apply removal and retention rules to local source snapshots, review files and prior exports separately.
+
+**Data credits and limits.** [Wikidata structured data](https://www.wikidata.org/wiki/Wikidata:Data_access) is available under CC0. EXCERPT normalizes company, industry and [CEO statements](https://www.wikidata.org/wiki/Property:P169). It extracts and normalizes homepage hosts from the [CNCF Cloud Native Landscape](https://github.com/cncf/landscape#license), licensed alternatively under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It excludes generated Crunchbase data, logos and third-party metadata. The catalog is used for matching only. Retain applicable attribution when sharing derived data. Company pages provide role evidence. Publication does not establish marketing permission or contact deliverability.
+
+This pilot covers selected technology sectors, English labels and up to 200 matching companies per query. It stops on empty or capped results rather than treating them as a complete refresh. It does not infer company contacts, job start dates, intent or automatic outreach permission. Check the local summary for counts before relying on a new source.
+
 ## Bring a source
 
 Start with [the demo configuration](examples/demo.toml) and [the ingestion contract](docs/contract.md). Source providers, contact verification services, CRM integrations and data rights are separate from the engine. No real contact database ships with this repository.
