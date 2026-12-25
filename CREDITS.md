@@ -29,6 +29,10 @@ The 25 December 2026 [multilingual pilot](docs/rollout.md#multilingual-discovery
 
 [Scrapy's Protego contributors](https://github.com/scrapy/protego) provide the robots parser (0.7.0, BSD-3-Clause). The navigation design draws on the IETF's [Robots Exclusion Protocol](https://www.rfc-editor.org/rfc/rfc9309) and the [OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html). [Firecrawl and contributors](https://github.com/firecrawl/firecrawl) provide the hosted comparison and [v2 response format](https://docs.firecrawl.dev/api-reference/endpoint/scrape). The comparison tool reads local files. [Monid](https://monid.ai/tools/ai) was evaluated from published terms only.
 
+The [ranked discovery pilot](docs/rollout.md#ranked-selection-and-sitemaps) on 25 December 2026 credits and links Gensler, Beta Systems, elbcloud, RIT Services, Synapse Executive Search, Jobasoft, jwied, Faktor E, newcubator, Roland Berger, Espacité, Sparring Capital and Convergence. The pilot used employer-published materials for local checks and publishes aggregate counts. Other directory checks retain source URLs privately. Publisher terms still apply.
+
+The XML fallback uses the [Sitemaps.org protocol](https://www.sitemaps.org/protocol.html) with Protego and lxml. The coding handoff uses the [OpenCode project instructions](https://opencode.ai/docs/instructions/) and [Ollama integration guide](https://docs.ollama.com/integrations/opencode). Neither coding tool is required to run EXCERPT.
+
 ## Employer evidence publishers
 
 Links below credit the publishing sites used for manual review. Some original URLs identify individuals. The private review ledger retains those exact URLs alongside the decisions. The two HP entries share a publisher. A contrary finding also deserves attribution.

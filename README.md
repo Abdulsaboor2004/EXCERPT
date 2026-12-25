@@ -90,6 +90,8 @@ This pilot covers selected technology sectors, English labels and up to 200 matc
 
 [Regional rollout and benchmark instructions](docs/rollout.md) cover the 100-entry manifest, automatic employer qualification, multilingual team-page scoring, sales and engineering checks, cross-company identity matching and the 24-hour measurement process.
 
+Preview the ranked queue offline with `python -m excerpt.qualify --limit 10 plan`. [Selection, sitemap discovery and bilingual verification](docs/rollout.md#ranked-selection-and-sitemaps) describe the limits and measurements. For local coding agents, see [project guidance](AGENTS.md) and the [next development task](docs/next.md).
+
 Directory qualification accepts up to two HTTPS redirects within the recorded domain and its exact www alias. The staff worker still requires direct links. Review the [ranking rules and pilot results](docs/rollout.md#multilingual-discovery) before selecting rosters. Run `excerpt --config examples/roles.toml status` to inspect pending biography checks. The queue persists across restarts and shares the existing per-employer request budget.
 
 ## Discover company websites in bulk
