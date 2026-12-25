@@ -2,6 +2,8 @@
 
 A self-hosted Python backend for importing professional records, tracking employment changes, and delivering structured business signals to a separate CRM. **Pilot release 0.1.0** runs without a cloud account, GPU, paid search provider or browser. The bundled demo is offline and synthetic.
 
+[Pilot source rankings and OSINT coverage](SOURCE-REPORT.md) · [Credits and licenses](CREDITS.md) · [Third-party notices](THIRD-PARTY-NOTICES.txt)
+
 ## Run locally
 
 From a checkout with Python 3.12 and virtual environment support, run these commands in the repository root.
