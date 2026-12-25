@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 
+from .discovery import Discovery
 from .wikidata import WikidataRoles
 
 MAX_PAGE = 2_000_000
@@ -187,6 +188,7 @@ class StaffPage:
 
 
 DRIVERS = {
+    "discovery": Discovery,
     "wikidata": WikidataRoles,
     "jsonl": JsonLines,
     "html": StaffPage,

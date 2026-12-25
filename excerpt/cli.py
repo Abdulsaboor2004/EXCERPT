@@ -99,7 +99,10 @@ def main():
     url = os.environ.get("EXCERPT_DATABASE_URL")
     if not url:
         Path("data").mkdir(exist_ok=True)
-        url = "sqlite:///data/excerpt.sqlite"
+        if any(s.driver == "discovery" for s in cfg.sources):
+            url = "sqlite:///data/discovery.sqlite"
+        else:
+            url = "sqlite:///data/excerpt.sqlite"
     store = Store(url)
     now = int(time.time())
     pipe = Pipeline(cfg)

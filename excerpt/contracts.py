@@ -248,6 +248,10 @@ class Settings(Strict):
         file = Path(path).resolve()
         settings = cls.model_validate(tomllib.loads(file.read_text(encoding="utf8")))
         for source in settings.sources:
-            if source.driver in ("jsonl", "html", "wikidata"):
+            if source.driver in ("jsonl", "html", "wikidata", "discovery"):
                 source.path = str((file.parent / source.path).resolve())
+            if source.driver == "discovery":
+                if source.scope != "profiles":
+                    raise ValueError("Discovery sources require profiles scope")
+                source.organization["markets"] = sorted(settings.countries)
         return settings

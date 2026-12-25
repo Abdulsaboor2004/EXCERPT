@@ -67,6 +67,10 @@ def wins(ts, authority, prior):
 class Pipeline:
     def __init__(self, settings):
         self.config = settings
+        self.discovery_sources = {
+            s.id: s for s in settings.sources if s.driver == "discovery"
+        }
+        self.approved = {}
 
     def apply(self, db, r, s, now):
         ts = int(r.observed.timestamp())
@@ -373,6 +377,24 @@ class Pipeline:
         role = current(db, pid)
         if not role:
             return None
+        evidence = db.get(Evidence, (pid, role.id + ":role"))
+        if evidence and evidence.source in self.discovery_sources:
+            from .discovery import active_reviews
+
+            if evidence.source not in self.approved:
+                self.approved[evidence.source] = active_reviews(
+                    self.discovery_sources[evidence.source]
+                )
+            role_key = (
+                role.company,
+                pid,
+                role.country,
+                role.title,
+                evidence.url,
+                evidence.observed,
+            )
+            if role_key not in self.approved[evidence.source]:
+                return None
         who = db.get(Person, pid)
         org = db.get(Company, role.company)
         contacts = {
@@ -429,6 +451,8 @@ class Pipeline:
             "seniority": role.seniority,
             "started": role.started or None,
             "contacts": contacts,
+            "role_source": evidence.url if evidence else None,
+            "role_observed_at": role.observed,
             "score": min(100, round(sum(factors.values()), 2)),
             "factors": factors,
         }
