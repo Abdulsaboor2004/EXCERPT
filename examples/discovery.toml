@@ -1,0 +1,33 @@
+# Keep this data separate from examples/demo.toml. Only approved public roles are imported.
+power = "low"
+
+[[sources]]
+id = "b2b-leadership"
+driver = "discovery"
+path = "../data/discovery"
+scope = "profiles"
+permission = "CC0 Wikidata company statements, CC BY 4.0 CNCF landscape homepage domains, operator review of publisher evidence"
+authority = 85
+every_seconds = 86400
+
+[sources.organization]
+# Supplement the cloud vendor catalog with B2B companies in other software and hardware markets.
+domains = [
+    "3ds.com", "abbyy.com", "adp.com", "aixtron.com", "altair.com",
+    "amadeus.com", "amplemarket.com", "ams-osram.com", "analog.com", "appian.com",
+    "asctechnologies.com", "asseco.pl", "aveva.com", "beamery.com", "bechtle.com",
+    "blackberry.com", "boxuk.com", "c3.ai", "cadence.com", "caspio.com",
+    "cgi.com", "cloudinary.com", "cohesity.com", "comarch.pl", "costargroup.com",
+    "dataart.com", "databricks.com", "datev.de", "delltechnologies.com", "doxis.com",
+    "eset.com", "experity.co", "floqast.com", "freeagent.com", "futurice.com",
+    "getresponse.com", "gf.com", "griddynamics.com", "hp.com", "hso.com",
+    "hubspot.com", "hubstaff.com", "icims.com", "immersivelabs.com", "infineon.com",
+    "infomaniak.com", "intel.com", "ionos.com", "ivalua.com", "klaviyo.com",
+    "laserfiche.com", "lectra.com", "lokalise.com", "malwarebytes.com", "mapbox.com",
+    "maptiler.com", "marvell.com", "mavenir.com", "microchip.com", "microstrategy.com",
+    "nemetschek.com", "netcompany.com", "odoo.com", "officernd.com", "onsemi.com",
+    "pennylane.com", "pinecone.io", "ptc.com", "qad.com", "qt.io",
+    "sage.com", "salesforce.com", "sas.com", "similarweb.com", "sitecore.net",
+    "smartcat.com", "sourcegraph.com", "st.com", "thoughtworks.com", "uipath.com",
+    "ukg.com", "visma.com", "workday.com", "ziprecruiter.com",
+]
