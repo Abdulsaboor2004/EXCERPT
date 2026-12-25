@@ -15,9 +15,9 @@ python -m excerpt.qualify teams > data/osm/team-pages.jsonl
 
 [The manifest](../examples/regions.tsv) contains 50 US states, DC and 49 European country or subregion entries. Entries overlap in some countries. Change `--offset` and `--limit` to select a slice. For larger extracts check the publisher's current size first. The importer reads files serially, accounts for downloaded payloads, checks free disk space with a default 4 GiB reserve and reports each region separately. The reserve is a preflight estimate. Cache hits still need to fit the per-file limit. Failed regions keep their previous records. Review skipped and failed items before continuing. No automatic retry on a refusal or rate limit.
 
-Sites are selected from the hosts explicitly listed in OSM. Reprocess older local PBFs once to populate the new origins table. Only the recorded host is used, including a www prefix if present. Candidates are interleaved across regions with technology and engineering offices ranked first. One domain is checked once per seven days by a single scheduler. Use one scheduler per directory. The local qualification database is separate from the professional database.
+Sites are selected from the hosts explicitly listed in OSM. Reprocess older local PBFs once to populate the new origins table. Each check starts on the recorded host, including a www prefix if present. Candidates are interleaved across regions with technology and engineering offices ranked first. One domain is checked once per seven days by a single scheduler. Use one scheduler per directory. The local qualification database is separate from the professional database.
 
-The checker loads robots rules, verifies the public DNS address and checks HTTPS. The office name must have distinctive words matching a title, heading, logo label or site metadata. This is a heuristic. A homepage name match alone cannot prove ownership, current employment or permission for reuse. Navigation is limited to two explicit same-host links, favoring team links over company information. Redirects, access challenges, disallowed paths and private network addresses stop a check. Names and raw HTML are discarded after counting role labels. A site enters the review export only when an eligible page contains at least one extractable name and title. Review those URLs, terms and employer mappings before configuring the staff worker.
+The checker loads robots rules, verifies the public DNS address and checks HTTPS. The office name must have distinctive words matching a title, heading, logo label or site metadata. This is a heuristic. A homepage name match alone cannot prove ownership, current employment or permission for reuse. Navigation is limited to two explicit same-host links, favoring team links over company information. Only directory qualification can follow canonical redirects, as described below. Access challenges, disallowed paths and private network addresses stop a check. Names and raw HTML are discarded after counting role labels. A site enters the review export only when an eligible page contains at least one extractable name and title. Review those URLs, terms and employer mappings before configuring the staff worker.
 
 ## Sampled results on 25 December 2026
 
@@ -67,6 +67,37 @@ Four of the eight biographies had eligible references. No live cross-company per
 
 A second check holds matching rosters of at least five distinct linked names and titles across different staff sources for seven days. The first accepted source wins and must still be checked by the operator. The check is exact and does not detect partial copies. It runs at ingestion after biography collection.
 
+## Multilingual discovery
+
+The qualification worker allows two page redirects in total across one company check. It accepts HTTPS on the directory domain or its exact www alias. Every host needs public DNS answers, a pinned connection, TLS verification and robots rules. A single robots redirect to the other alias at /robots.txt is allowed. Each requested path must be allowed. Loops, credentials, ports, encoded targets, query strings, fragments and external hosts are rejected. Configured biography and leadership collectors still require direct links.
+
+Navigation and title rules cover English, German, French, Spanish, Italian, Dutch, Portuguese and Polish. They preserve published titles, recognize some role-first layouts and skip marked first-name-only fields. These are hand-written patterns with uneven coverage. Links in primary navigation and explicit team paths take priority over about pages. Common recruitment and client paths are excluded.
+
+`python -m excerpt.qualify teams` ranks recent pages by `details.score` and shows the components in `details.factors`. A match needs at least one name and title. The score adds 20 for the employer match, six per distinct name up to 30, 15 for a team heading, ten for a team path, ten for structured evidence and five per represented role group up to 15. It ranks pages for review. It cannot establish employment or individual lead quality. Older results sort as zero until refreshed.
+
+### Separate pilot on 25 December 2026
+
+The timed baseline continued on its original code. A separate database covered 29 German and 15 US domains from Berlin, Bremen, Hamburg, Connecticut and Hawaii. Of 44 checks, 17 matched the employer name. Five reached a page via a redirect and four of those matched. Three unsafe targets and one loop stopped. One [Zühlke roster](https://www.zuehlke.com/de/ueber-uns/leadership-team) scored 80/100 with six candidate roles including four management labels. The sample preceded final refinements to first-name and role-first layouts.
+
+A second, deliberately selected set of nine German, French and Dutch rosters yielded 13 candidate labels after replay with the final parser. [Meder](https://meder-guiding.de/team/) contributed six including three engineering roles, [Welko](https://www.welko.fr/equipe/) four and [ABS GmbH](https://www.abs-gmbh.de/wir-ueber-uns/unser-team/) three. [Ubicentrex](https://www.ubicentrex.fr/equipe/) showed why a compound given name cannot stand in for a full name. [xCore](https://xcore.nl/ons-team/), [Rovecom](https://www.rovecom.nl/q-ray/over-rovecom-q-ray/team) and [Rompslomp](https://rompslomp.nl/team) yielded no eligible pairs. [BinaStar](https://www.binastar.de/unternehmen/team/) and [Jayda](https://jayda-cc.nl/team/) had challenge markers. Neither pilot ran biography verification. These results do not measure unique professionals or predict yield at scale.
+
+### Rechecking incomplete roles
+
+Run `excerpt --config examples/roles.toml status` for `role_queue` totals. On a successful staff refresh the worker reconciles linked roles with the latest roster, current evidence and suppressions. Older due jobs take priority within the configured biography limit. Unavailable or conflicting biography content is rescheduled after 1, 2, 4, 8 and then 14 days, subject to the source interval. Denials and identity conflicts wait at least seven days. Subsequent attempts still check robots and the current roster. The queue stores local identifiers, reasons, counts and due times. It adds no separate crawl schedule or stored page bodies.
+
+### Rendering comparison and storage
+
+The hosted Firecrawl HTML comparison returned the same six normalized name and title pairs as static HTML on Meder and zero on both paths for Rovecom. Two pages cannot establish the value of rendering for JavaScript-heavy sites or the behavior of a self-hosted deployment. Hosted requests can use credits. No Firecrawl account is required by the engine.
+
+To compare private local files, save the original UTF-8 HTML and the corresponding [Firecrawl v2 scrape response](https://docs.firecrawl.dev/api-reference/endpoint/scrape) with HTML, success, status 200 and exact source URL metadata. The comparator does no networking. Use only permitted samples and remove raw files after review.
+
+```sh
+python -m excerpt.compare --static page.html --response scrape.json --url https://example.com/team --company Example
+nice -n 15 python -m excerpt.storage_bench --rows 1000000
+```
+
+On this pilot machine SQLite stored one million synthetic profiles with one employment and evidence row each across 10,000 companies in 32.687 seconds (348,721,152 bytes). A thousand warm indexed lookups had a 0.0398 ms median and 0.0533 ms p95. This isolated temporary database exercise uses bulk inserts and excludes live ingestion, network, verification, ORM overhead, contacts and signals. Do not project crawler throughput from it.
+
 ## 24-hour benchmark
 
 ```sh
@@ -81,7 +112,7 @@ Keep the host awake, connected and signed in. A suspended machine can miss sampl
 
 ## Optional services
 
-[Self-hosted Firecrawl](https://docs.firecrawl.dev/contributing/self-host) would add a Docker Compose stack and browser rendering. Test that separately if a reviewed sample shows that otherwise accessible sites require JavaScript. It is unnecessary for the measured static rosters. [DataForSEO Business Listings](https://dataforseo.com/pricing/business-data/business-listings-api) and [Google Organic](https://dataforseo.com/pricing/google-serp/google-organic-serp-api) are paid discovery options. Evaluate incremental cost per new accepted employer or professional against the free baseline before adopting them. Neither service is invoked by this rollout.
+[Self-hosted Firecrawl](https://docs.firecrawl.dev/contributing/self-host) would add a Docker Compose stack and browser rendering. Test that separately if a reviewed sample shows that otherwise accessible sites require JavaScript. It is unnecessary for the measured static rosters. [DataForSEO Business Listings](https://dataforseo.com/pricing/business-data/business-listings-api) and [Google Organic](https://dataforseo.com/pricing/google-serp/google-organic-serp-api) are paid discovery options. Evaluate incremental cost per new accepted employer or professional against the free baseline before adopting them. The automated pipeline uses neither service. The manual Firecrawl comparison above was separate.
 
 ## Attribution
 
