@@ -1,0 +1,146 @@
+"""One database per installation/customer. All event times use UTC epoch seconds."""
+
+from contextlib import contextmanager
+
+from sqlalchemy import ForeignKey, Index, create_engine, event
+from sqlalchemy.orm import DeclarativeBase, Session
+from sqlalchemy.orm import Mapped as M
+from sqlalchemy.orm import mapped_column as field
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Company(Base):
+    __tablename__ = "companies"
+    id: M[str] = field(primary_key=True)
+    name: M[str]
+    domain: M[str] = field(index=True)
+    industry: M[str | None]
+    updated: M[int]
+
+
+class Branch(Base):
+    __tablename__ = "company_countries"
+    company: M[str] = field(ForeignKey("companies.id"), primary_key=True)
+    country: M[str] = field(primary_key=True)
+
+
+class Person(Base):
+    __tablename__ = "people"
+    id: M[str] = field(primary_key=True)
+    name: M[str]
+    location: M[str | None]
+    updated: M[int]
+
+
+class Employment(Base):
+    __tablename__ = "employments"
+    id: M[str] = field(primary_key=True)
+    person: M[str] = field(ForeignKey("people.id", ondelete="CASCADE"), index=True)
+    company: M[str] = field(ForeignKey("companies.id"), index=True)
+    country: M[str]
+    title: M[str]
+    seniority: M[str | None]
+    started: M[str]
+    ended: M[str | None]
+    observed: M[int]
+    authority: M[int]
+
+
+class Contact(Base):
+    __tablename__ = "contact_points"
+    employment: M[str] = field(
+        ForeignKey("employments.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: M[str] = field(primary_key=True)
+    value: M[str] = field(index=True)
+    status: M[str]
+    observed: M[int]
+    authority: M[int]
+    verified_at: M[int | None]
+
+
+class Evidence(Base):
+    """A single compact citation per accepted field, with shared source metadata."""
+
+    __tablename__ = "evidence"
+    person: M[str] = field(
+        ForeignKey("people.id", ondelete="CASCADE"), primary_key=True
+    )
+    attribute: M[str] = field(primary_key=True)
+    url: M[str]
+    source: M[str]
+    observed: M[int]
+    authority: M[int]
+
+
+class Signal(Base):
+    __tablename__ = "signals"
+    id: M[str] = field(primary_key=True)
+    company: M[str] = field(ForeignKey("companies.id"))
+    person: M[str | None] = field(ForeignKey("people.id", ondelete="CASCADE"))
+    kind: M[str]
+    occurred: M[int]
+    url: M[str]
+    source: M[str]
+    __table_args__ = (
+        Index("signal_org_time", "company", "occurred"),
+        Index("signal_person_time", "person", "occurred"),
+    )
+
+
+class Block(Base):
+    __tablename__ = "suppression"
+    digest: M[str] = field(primary_key=True)
+    added: M[int]
+
+
+class Need(Base):
+    __tablename__ = "enrichment_queue"
+    person: M[str] = field(
+        ForeignKey("people.id", ondelete="CASCADE"), primary_key=True
+    )
+    missing: M[str]
+    due: M[int] = field(index=True)
+    attempts: M[int] = field(default=0)
+
+
+class Job(Base):
+    __tablename__ = "source_jobs"
+    id: M[str] = field(primary_key=True)
+    due: M[int] = field(index=True)
+    token: M[str | None]
+    failures: M[int] = field(default=0)
+    last_error: M[str | None]
+    last_ok: M[int | None]
+    progress: M[int] = field(default=0)
+    fingerprint: M[str | None]
+    accepted: M[int] = field(default=0)
+    rejected: M[int] = field(default=0)
+
+
+class Store:
+    def __init__(self, url):
+        if url.startswith("postgresql://"):
+            url = url.replace("postgresql://", "postgresql+psycopg://", 1)
+        self.engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
+        self.local = self.engine.dialect.name == "sqlite"
+        if self.local:
+
+            @event.listens_for(self.engine, "connect")
+            def configure(db, _):
+                db.execute("PRAGMA foreign_keys=ON")
+                db.execute("PRAGMA busy_timeout=15000")
+                db.execute("PRAGMA journal_mode=WAL")
+        elif self.engine.dialect.name != "postgresql":
+            raise ValueError("Choose SQLite or PostgreSQL")
+        Base.metadata.create_all(self.engine)
+
+    @contextmanager
+    def transaction(self, write=True):
+        with Session(self.engine, expire_on_commit=False) as db, db.begin():
+            if self.local and write:
+                db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            yield db
