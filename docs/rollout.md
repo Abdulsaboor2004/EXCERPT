@@ -98,6 +98,24 @@ nice -n 15 python -m excerpt.storage_bench --rows 1000000
 
 On this pilot machine SQLite stored one million synthetic profiles with one employment and evidence row each across 10,000 companies in 32.687 seconds (348,721,152 bytes). A thousand warm indexed lookups had a 0.0398 ms median and 0.0533 ms p95. This isolated temporary database exercise uses bulk inserts and excludes live ingestion, network, verification, ORM overhead, contacts and signals. Do not project crawler throughput from it.
 
+## Ranked selection and sitemaps
+
+Run `python -m excerpt.qualify --limit 10 plan` for private JSON Lines showing the next candidates and score components without HTTP requests. Use the same options with `run` to collect. The plan is a preview, so another worker or directory update can change the order. Keep one scheduler per directory.
+
+The selector interleaves regions, keeps one job per domain and preserves the seven-day cooldown. Sector fit contributes 5, 15 or 25 points. A distinctive normalized company name matching a host label adds 25, partial matches add 12 and a non-distinctive name loses 25. A prior roster on the same domain and employer within 30 days adds 15. After eight checked domains in a sector, recent roster hits contribute up to 20 points using the integer part of 50 × hits / (checks + 8). The local ledger has only the latest check per domain. Selection priority estimates where to spend requests. The separate team page score measures candidate evidence after fetching.
+
+If an employer homepage matches and navigation finds no roster, EXCERPT checks the host's robots declarations for a same-host HTTPS XML sitemap. It allows one map and at most one child, then one unvisited team URL. The same DNS, robots, redirect and pacing rules apply. Maps are limited to 2,000,000 bytes and 10,000 entries. The XML reader blocks DTDs, entities declared in a DTD and external resources. Compressed maps, undeclared paths, ambiguous locations and other hosts are skipped. `sitemap_reads` counts attempted map reads including failures. `sitemap_teams` counts rosters reached by that route. Direct staff sources still require reviewed URLs.
+
+The staff checker recognizes localized profile and job labels and a small dictionary of whole-title equivalents for software engineers, software developers, project managers, sales directors and team leads. It preserves the published title. A unique linked name and matching biography are still required. Conflicting structured roles, employers and end dates block acceptance.
+
+### Independent tests on 25 December 2026
+
+A separate directory excluded the active benchmark queue and prior pilot hosts. The ranked sample covered 12 US, six German, two British, two Luxembourg and two Maltese domains. Eleven of 24 employer names matched. [Gensler](https://www.gensler.com/people) supplied 62 candidate labels, [Beta Systems](https://www.betasystems.com/company/management) two and [elbcloud](https://elbcloud.de/ueber-uns/) two. All three came through navigation. Five map attempts added zero rosters. Total worker time was 228.631 seconds. This sample preceded the final changes to multilingual role parsing. There was no randomized comparison with the previous selector.
+
+In a separate test of ten selected employer rosters, [RIT Services](https://rit.services/de/team) produced six candidate roles without eligible biography links. [Synapse Executive Search](https://www.synapse-executive.com/le-cabinet/) produced five unambiguous links, including two director roles. The initial abbreviated employer label conflicted with the full publisher name. After correcting the local source configuration, replay of the freshly collected roster and five biographies through an isolated SQLite worker yielded five people with five current proof records. This is same-publisher corroboration. There was no independent employer confirmation. The bilingual dictionary was tested with synthetic pairs.
+
+[Jobasoft](https://jobasoft.de/unternehmen/team), [jwied](https://www.jwied.de/team) and [Faktor E](https://www.faktor-e.de/agentur/team) yielded no eligible pairs. The staff checker stopped on a [newcubator](https://www.newcubator.com/team) redirect and on challenge markers at [Roland Berger](https://www.rolandberger.com/fr/locations/france/experts), [Espacité](https://www.espacite.com/notre-equipe/), [Sparring Capital](https://sparringcapital.com/equipe/) and [Convergence](https://www.agence-convergence.com/agence/lequipe). No paid API was used.
+
 ## 24-hour benchmark
 
 ```sh
