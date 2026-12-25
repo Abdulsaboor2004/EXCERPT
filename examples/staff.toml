@@ -1,0 +1,46 @@
+power = "low"
+
+[[sources]]
+id = "staff-adp"
+driver = "staff"
+path = "https://www.adp.com/about-adp/leadership"
+scope = "profiles"
+authority = 80
+permission = "Public employer directory and same-host biographies. Review reuse terms before deployment."
+[sources.organization]
+id = "wd:Q489080"
+name = "ADP"
+industry = "Software"
+country = "US"
+domain = "adp.com"
+max_bios = 8
+
+[[sources]]
+id = "staff-redhat"
+driver = "staff"
+path = "https://www.redhat.com/en/about/company/leadership"
+scope = "profiles"
+authority = 80
+permission = "Public employer directory and same-host biographies. Review reuse terms before deployment."
+[sources.organization]
+id = "wd:Q485593"
+name = "Red Hat"
+industry = "Software"
+country = "US"
+domain = "redhat.com"
+max_bios = 8
+
+[[sources]]
+id = "staff-nemetschek"
+driver = "staff"
+path = "https://www.nemetschek.com/en/company/about-us"
+scope = "profiles"
+authority = 80
+permission = "Public employer directory and same-host biographies. Review reuse terms before deployment."
+[sources.organization]
+id = "wd:Q666476"
+name = "Nemetschek SE"
+industry = "Software"
+country = "DE"
+domain = "nemetschek.com"
+max_bios = 6
