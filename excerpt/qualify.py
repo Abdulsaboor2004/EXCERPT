@@ -6,38 +6,21 @@ import os
 import re
 import sqlite3
 import time
-import unicodedata
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPException
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
 
 from lxml import etree
 
 from .companies import ATTRIBUTION, DOMAIN, NON_COMMERCIAL, init
-from .leadership import extract, identity
+from .languages import CATEGORIES, TEAM, fold
+from .leadership import extract
+from .navigation import Navigator
+from .scoring import links, page_score
 from .sources import Denied, PublicSite
 from .staff import visible
 
-TEAM = re.compile(
-    r"(?:meet (?:our |the )?|our |the )?(?:team|people|staff|leadership|management|executives|leadership team|management team|executive team|our team|professionals)|unser team|equipe|notre equipe|equipe dirigeante|mitarbeiter|geschaftsfuhrung|equipo|nuestro equipo|ons team|il nostro team"
-)
-ABOUT = {
-    "about",
-    "about us",
-    "company",
-    "our company",
-    "who we are",
-    "uber uns",
-    "unternehmen",
-    "wir uber uns",
-    "a propos",
-    "qui sommes nous",
-    "sobre nosotros",
-    "chi siamo",
-    "over ons",
-}
 GENERIC = {
     "the",
     "of",
@@ -73,20 +56,6 @@ PARKED = re.compile(
     r"domain (?:is )?for sale|buy this domain|coming soon|domain parking|website suspended|under construction|access denied|sign in to continue|just a moment",
     re.IGNORECASE,
 )
-CATEGORIES = {
-    "sales": r"\b(?:sales|account (?:executive|manager)|business development|vertrieb)\b",
-    "managers": r"\b(?:managers?|director|head of|team lead|leiter)\b",
-    "engineers": r"\b(?:engineers?|developer|entwickler|ingenieur)\b",
-}
-
-
-def fold(text):
-    value = unicodedata.normalize("NFKD", identity(text))
-    return " ".join(
-        re.findall(
-            r"[a-z0-9]+", "".join(ch for ch in value if not unicodedata.combining(ch))
-        )
-    )
 
 
 def name_match(doc, name):
@@ -106,29 +75,7 @@ def name_match(doc, name):
 
 
 def next_page(doc, base, visited):
-    options = []
-    for a in doc.xpath("//a[@href]"):
-        label = fold(" ".join(a.itertext()).strip() or a.get("aria-label", ""))
-        if not TEAM.fullmatch(label) and label not in ABOUT:
-            continue
-        try:
-            link = urljoin(base, a.get("href"))
-            dst = urlsplit(link)
-            if (
-                dst.scheme != "https"
-                or dst.netloc != urlsplit(base).netloc
-                or dst.query
-                or dst.fragment
-                or not re.fullmatch(r"/[a-zA-Z0-9_./-]{1,180}", dst.path)
-                or ".." in dst.path
-                or "//" in dst.path
-                or any(link.rstrip("/") == url.rstrip("/") for url in visited)
-            ):
-                continue
-        except ValueError:
-            continue
-        options.append((label in ABOUT, len(link), link))
-    return min(options)[2] if options else None
+    return next(iter(links(doc, base, visited)), None)
 
 
 def role_counts(rows):
@@ -148,6 +95,9 @@ def check(item):
         "team": None,
         "roles": 0,
         "categories": {},
+        "score": 0,
+        "factors": {},
+        "redirects": 0,
     }
     if not DOMAIN.fullmatch(hostname) or hostname not in (
         item["domain"],
@@ -155,11 +105,14 @@ def check(item):
     ):
         return {**out, "status": "invalid_host"}
     try:
-        site = PublicSite(home)
+        site = Navigator(item["domain"], PublicSite)
         url = home
         visited = set()
         for depth in range(3):
-            page = site.read(url)
+            page, url = site.read(url)
+            out["redirects"] = site.hops
+            out["robots_redirects"] = site.policy_hops
+            visited.update(site.visited)
             visited.add(url)
             out["pages"] += 1
             doc = visible(page)
@@ -173,12 +126,16 @@ def check(item):
             ):
                 rows = extract(page, item["name"])
                 if rows:
+                    counts = role_counts(rows)
+                    score, factors = page_score(doc, url, rows, counts)
                     return {
                         **out,
+                        "score": score,
+                        "factors": factors,
                         "status": "team",
                         "team": url,
                         "roles": len(rows),
-                        "categories": role_counts(rows),
+                        "categories": counts,
                     }
             url = next_page(doc, url, visited)
             if not url:
@@ -297,7 +254,7 @@ def main():
         if args.action == "teams":
             for r in db.execute(
                 """SELECT q.* FROM qualification q JOIN candidates c USING(domain,country,name,region)
-                    WHERE q.team IS NOT NULL AND q.checked>? ORDER BY q.domain""",
+                    WHERE q.team IS NOT NULL AND q.checked>? ORDER BY coalesce(json_extract(q.details,'$.score'),0) DESC,q.domain""",
                 (time.time() - 7 * 86400,),
             ):
                 print(

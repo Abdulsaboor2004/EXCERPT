@@ -10,6 +10,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 from sqlalchemy import case, delete, exists, func, select, update
 
+from .backlog import Backlog
 from .contracts import Profile, parse
 from .pipeline import Pipeline, lock
 from .resolution import apply_staff
@@ -54,10 +55,15 @@ def capacity(power):
 def replace_roster(db, s, driver, now):
     # The staff driver caps biographies at 12, below the minimum atomic batch.
     db.execute(delete(CompanyChannel).where(CompanyChannel.source == s.id))
-    deferred = {}
-    for local_id, detail in driver.deferred.items():
-        alias = db.get(StaffIdentity, local_id)
-        deferred[alias.person if alias else local_id] = detail
+    aliases = dict(
+        db.execute(
+            select(StaffIdentity.local_id, StaffIdentity.person).filter_by(source=s.id)
+        ).all()
+    )
+    deferred = {
+        aliases.get(local_id, local_id): detail
+        for local_id, detail in driver.deferred.items()
+    }
     for proof in db.scalars(select(StaffProof).where(StaffProof.source == s.id)):
         if (
             proof.roster != s.path
@@ -197,7 +203,8 @@ class Worker:
                         .select_from(SourceRun)
                         .filter_by(source=s.id, status="complete")
                     )
-                driver = self.drivers[s.driver](s, cycle)
+                backlog = Backlog(self.store, s, int(self.clock()))
+                driver = self.drivers[s.driver](s, cycle, backlog)
             else:
                 driver = self.drivers[s.driver](s)
             cursor = job.progress if driver.fingerprint == job.fingerprint else 0
@@ -227,6 +234,7 @@ class Worker:
                                 driver.outcomes["mirrored_roster"] = len(rows)
                                 driver.channels = []
                                 driver.deferred = {}
+                                driver.pending = {}
                                 active.rejected = len(rows)
                                 rows = []
                         replace_roster(db, s, driver, now)
@@ -248,6 +256,7 @@ class Worker:
                                 )
                                 if result == "identity_conflict":
                                     driver.outcomes[result] += 1
+                                    driver.pending[local] = result
                                 if result == "accepted" and parsed.person != local:
                                     driver.outcomes["resolved_alias"] += 1
                             else:
@@ -273,6 +282,8 @@ class Worker:
                                     )
                         else:
                             active.rejected += 1
+                    if s.driver == "staff":
+                        driver.outcomes["pending"] = backlog.replace(db, driver, now)
                     if s.driver == "staff" and active.accepted and driver.digest:
                         db.merge(
                             RosterDigest(

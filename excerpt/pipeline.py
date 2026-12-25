@@ -3,7 +3,7 @@
 import hashlib
 from datetime import date
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import delete, or_, select, text
 
 from .contracts import PRIVATE, PUBLIC, Event, Profile, Verification, normalize
 from .schema import (
@@ -15,6 +15,7 @@ from .schema import (
     Evidence,
     Need,
     Person,
+    RoleNeed,
     Signal,
     StaffIdentity,
     StaffProof,
@@ -67,6 +68,7 @@ def current(db, person, at=None):
 
 
 def suppress(db, person, now):
+    db.execute(delete(RoleNeed).where(RoleNeed.local_id == person))
     alias = db.get(StaffIdentity, person)
     if alias:
         person = alias.person
@@ -74,6 +76,7 @@ def suppress(db, person, now):
     for entry in db.scalars(
         select(StaffIdentity).where(StaffIdentity.person == person)
     ):
+        db.execute(delete(RoleNeed).where(RoleNeed.local_id == entry.local_id))
         db.merge(Block(digest=key("person", entry.local_id), added=now))
         if entry.reference:
             db.merge(Block(digest=key("staff-reference", entry.reference), added=now))

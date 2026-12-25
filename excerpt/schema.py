@@ -209,3 +209,14 @@ class RosterDigest(Base):
     source: M[str] = field(primary_key=True)
     digest: M[str] = field(index=True)
     observed: M[int]
+
+
+class RoleNeed(Base):
+    """Missing roster evidence. The source must still list this local biography ID."""
+
+    __tablename__ = "role_queue"
+    source: M[str] = field(primary_key=True)
+    local_id: M[str] = field(primary_key=True)
+    reason: M[str]
+    attempts: M[int]
+    due: M[int] = field(index=True)

@@ -14,8 +14,10 @@ from urllib.parse import urljoin, urlsplit
 from lxml import etree, html
 
 from .discovery import DAY, encoded, host, save
+from .languages import HEADINGS, HISTORICAL, INACTIVE, ROLE_PREFIX
 
 ROLE = re.compile(
+    "^" + ROLE_PREFIX + "|"
     r"^(?:(?:co[- ]?)?founder|(?:co[- ]?)?chief\b|(?:co[- ]?)?c[a-z]{1,3}o\b|"
     r"(?:executive |senior |group |global |regional )?(?:vice president|president|director|head of|general manager|managing director)|"
     r"[se]?vp\b|general counsel|(?:senior |staff |principal )?(?:software |product |engineering |sales |marketing )?(?:engineer|manager|designer)|"
@@ -32,6 +34,7 @@ CEO = re.compile(
     re.IGNORECASE,
 )
 NEGATIVE = re.compile(
+    rf"\b(?:{HISTORICAL}|{INACTIVE})\b|"
     r"\b(former|previously|past|retired|incoming|outgoing|elect|interim|acting|until|was|ex|served|prior|emeritus|previous|departed)\b",
     re.IGNORECASE,
 )
@@ -40,6 +43,7 @@ NON_NAME = re.compile(
     re.IGNORECASE,
 )
 HISTORY = re.compile(
+    rf"\b(?:{HISTORICAL}|{INACTIVE})\b|"
     r"\b(?:former|alumni|past|previous|advisors?|advisory|investors?|testimonials?|customers?|board of directors|supervisory board|history)\b",
     re.IGNORECASE,
 )
@@ -59,6 +63,7 @@ def name_ok(name):
         2 <= len(words) <= 6
         and len(name) <= 90
         and not NON_NAME.search(name)
+        and not ROLE.match(name)
         and not NEGATIVE.search(name)
         and all(
             re.fullmatch(r"[^\W\d_][^\W\d_.'’\-]*[.']?|[^\W\d_]+(?:[-'’][^\W\d_]+)+", w)
@@ -188,6 +193,15 @@ def extract(page, company):
             return []
         if node.getparent() is not None:
             node.drop_tree()
+    # A publisher may label a compound given name as a first name. It is
+    # insufficient identity evidence, even when both words are capitalized.
+    for node in doc.xpath(
+        '//*[@class="prenom" or @class="first-name" or @class="voornaam"]'
+    ):
+        if node is doc:
+            return []
+        if node.getparent() is not None and len(node) == 0:
+            node.drop_tree()
     # Only consider the closest block with a plausible title. Do not pair siblings
     # belonging to distinct people, or use a biography paragraph as a title.
     excluded = False
@@ -197,6 +211,7 @@ def extract(page, company):
             if HISTORY.search(heading):
                 excluded = True
             elif re.search(
+                rf"\b(?:{HEADINGS})\b|"
                 r"\b(leadership|executives?|management|our team|meet the team|team members)\b",
                 heading,
                 re.IGNORECASE,
@@ -204,6 +219,20 @@ def extract(page, company):
                 excluded = False
         if excluded:
             continue
+        if node.tag in ("li", "article"):
+            headings = node.xpath(".//h2|.//h3|.//h4")
+            if len(headings) == 1 and headings[0].getparent() is node:
+                label = headings[0].getprevious()
+                if (
+                    label is not None
+                    and label.tag in ("p", "span", "small")
+                    and not len(label)
+                    and not (label.tail or "").strip()
+                ):
+                    title = clean(label.text_content())
+                    if role_ok(title) and not HISTORY.search(title):
+                        add(" ".join(headings[0].itertext()), title, "role_first")
+                        continue
         if node.tag == "dt":
             title = node.getnext()
             if (

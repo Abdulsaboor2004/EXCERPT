@@ -22,6 +22,7 @@ from .schema import (
     Job,
     Need,
     Person,
+    RoleNeed,
     Signal,
     SourcePerson,
     SourceRun,
@@ -195,6 +196,17 @@ def main():
                 c.__tablename__: db.scalar(select(func.count()).select_from(c))
                 for c in (Person, Company, Employment, Contact, Signal, Need, Block)
             }
+            counts["role_queue"] = [
+                {"source": source, "reason": reason, "pending": count, "next_due": due}
+                for source, reason, count, due in db.execute(
+                    select(
+                        RoleNeed.source,
+                        RoleNeed.reason,
+                        func.count(),
+                        func.min(RoleNeed.due),
+                    ).group_by(RoleNeed.source, RoleNeed.reason)
+                )
+            ]
             counts["jobs"] = [
                 {
                     k: getattr(row, k)

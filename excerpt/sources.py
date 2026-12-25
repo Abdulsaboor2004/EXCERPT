@@ -1,4 +1,4 @@
-"""Source adapters yield (restart position, normalized row). No HTTP redirects."""
+"""Source adapters yield (restart position, normalized row). Transport never follows redirects automatically."""
 
 import hashlib
 import json
@@ -11,7 +11,8 @@ from http.client import HTTPSConnection
 from ipaddress import ip_address
 from pathlib import Path
 from urllib.parse import urlsplit
-from urllib.robotparser import RobotFileParser
+
+from protego import Protego
 
 from .discovery import Discovery
 from .wikidata import WikidataRoles
@@ -22,6 +23,25 @@ AGENT = "ExcerptBot"
 
 class Denied(Exception):
     pass
+
+
+class Redirect(Denied):
+    """A transport-level redirect. Only the qualification navigator can follow it."""
+
+    def __init__(self, status, location):
+        super().__init__(f"HTTP {status}")
+        self.location = location
+
+
+def resolve(host):
+    answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    addresses = [ip_address(a[4][0]) for a in answers]
+    if not addresses or any(
+        not ip.is_global or ip.is_multicast or ip.is_unspecified or ip.is_reserved
+        for ip in addresses
+    ):
+        raise Denied("nonpublic address")
+    return str(addresses[0])
 
 
 class JsonLines:
@@ -84,6 +104,10 @@ def get(host, path, ip):
             "GET", path, headers={"User-Agent": AGENT, "Accept-Encoding": "identity"}
         )
         response = connection.getresponse()
+        if response.status in {301, 302, 303, 307, 308}:
+            locations = response.headers.get_all("Location", [])
+            if len(locations) == 1:
+                raise Redirect(response.status, locations[0])
         if (
             response.status != 200
             or response.headers.get("Content-Encoding", "identity") != "identity"
@@ -100,7 +124,7 @@ def get(host, path, ip):
 class PublicSite:
     """One DNS pin, robots policy and pacing interval per employer run."""
 
-    def __init__(self, url):
+    def __init__(self, url, *, policy_reader=None, pins=None):
         parts = urlsplit(url)
         if (
             parts.scheme != "https"
@@ -114,16 +138,25 @@ class PublicSite:
             raise Denied("invalid URL")
         self.origin = parts.netloc
         self.host = parts.hostname
-        answers = socket.getaddrinfo(self.host, 443, type=socket.SOCK_STREAM)
-        addresses = [ip_address(a[4][0]) for a in answers]
-        if not addresses or any(
-            not ip.is_global or ip.is_multicast for ip in addresses
-        ):
-            raise Denied("nonpublic address")
-        self.ip = str(addresses[0])
-        self.robots = RobotFileParser()
-        self.robots.parse(get(self.host, "/robots.txt", self.ip).splitlines())
+        pins = {} if pins is None else pins
+        if self.host not in pins:
+            pins[self.host] = resolve(self.host)
+        self.ip = pins[self.host]
+        body = (
+            policy_reader(self.host)
+            if policy_reader
+            else get(self.host, "/robots.txt", self.ip)
+        )
+        if len(body) > 512000 or "<html" in body.lower() or "<!doctype" in body.lower():
+            raise Denied("invalid robots")
+        self.robots = Protego.parse(body.lstrip("\ufeff"))
         rate = self.robots.request_rate(AGENT)
+        if rate and (
+            rate.start_time is not None
+            or rate.end_time is not None
+            or rate.requests <= 0
+        ):
+            raise Denied("robots")
         self.delay = max(
             2,
             self.robots.crawl_delay(AGENT) or 0,
@@ -141,7 +174,7 @@ class PublicSite:
             or dest.path.startswith("//")
         ):
             raise Denied("invalid link")
-        if not self.robots.can_fetch(AGENT, address) or self.delay > 30:
+        if not self.robots.can_fetch(address, AGENT) or self.delay > 30:
             raise Denied("robots")
         time.sleep(self.delay)
         page = get(self.host, dest.path, self.ip)

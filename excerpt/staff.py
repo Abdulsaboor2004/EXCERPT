@@ -256,7 +256,7 @@ def roster_digest(roles):
 
 
 class Staff:
-    def __init__(self, source, cycle=0):
+    def __init__(self, source, cycle=0, backlog=None):
         org = source.organization
         url = target(source.path, org["domain"])
         budget = org.get("max_bios", 6)
@@ -273,28 +273,35 @@ class Staff:
         self.outcomes["linked"] = len(roles)
         offset = cycle * budget % max(len(roles), 1)
         roles = roles[offset:] + roles[:offset]
+        by_id = {staff_id(org, role, link): (role, link) for role, link in roles}
+        planned = backlog.plan(list(by_id), budget) if backlog else list(by_id)[:budget]
+        self.pending = dict.fromkeys(by_id, "deferred")
         self.deferred = {
-            staff_id(org, role, link): (role["title"], link)
-            for role, link in roles[budget:]
+            pid: (role["title"], link) for pid, (role, link) in by_id.items()
         }
-        self.outcomes["deferred"] = len(self.deferred)
-        for role, link in roles[:budget]:
+        self.outcomes["deferred"] = len(by_id) - len(planned)
+        for pid in planned:
+            role, link = by_id[pid]
+            self.deferred.pop(pid)
             try:
                 bio = site.read(link)
                 consistent, reference = bio_reference(bio, role, org, link)
                 if not consistent or not agrees(bio, role):
                     self.outcomes["disagreement"] += 1
+                    self.pending[pid] = "disagreement"
                     continue
             except Denied as exc:
                 self.outcomes["denied"] += 1
+                self.pending[pid] = "denied"
                 if str(exc) not in {"HTTP 404", "HTTP 301", "HTTP 302", "robots"}:
                     break
                 continue
             except (OSError, ValueError, etree.Error, HTTPException):
                 self.outcomes["unavailable"] += 1
+                self.pending[pid] = "unavailable"
                 break
             stamp = datetime.now(UTC).isoformat()
-            pid = staff_id(org, role, link)
+            self.pending.pop(pid)
             if reference:
                 self.references[pid] = reference
             self.records.append(
