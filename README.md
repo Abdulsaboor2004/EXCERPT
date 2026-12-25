@@ -86,6 +86,10 @@ The example configuration uses `data/discovery.sqlite` unless you explicitly set
 
 This pilot covers selected technology sectors, English labels and up to 200 matching companies per query. It stops on empty or capped results rather than treating them as a complete refresh. It does not infer company contacts, job start dates, intent or automatic outreach permission. Check the local summary for counts before relying on a new source.
 
+## Regional discovery, team pages and sustained testing
+
+[Regional rollout and benchmark instructions](docs/rollout.md) cover the 100-entry manifest, automatic employer qualification, team-page review, sales and engineering checks, cross-company identity matching and the 24-hour measurement process.
+
 ## Discover company websites in bulk
 
 [All 147 API listings were screened](docs/api-audit.md). Two duplicate entries led to one usable dataset. EXCERPT can stream regional [Geofabrik extracts](https://download.geofabrik.de/) of [© OpenStreetMap contributors’ data](https://www.openstreetmap.org/copyright) into a separate directory. No subscription or API key is required.
@@ -120,7 +124,7 @@ excerpt --config examples/staff.toml metrics
 Each staff source maps one employer to its own HTTPS roster. The driver checks robots rules, pins the public address and paces same-host requests. It follows neither redirects nor login challenges. A daily budget of 0–12 biography links rotates across successful runs. The default is six. Use `watch` in place of `run` for scheduled refreshes. Keep a roster small enough to cover it within seven days.
 
 - The parser reads cards, tables, definition lists, split labels, Schema.org Person microdata and JSON-LD. It recognizes English executive, founder, director, manager, sales and engineering titles. It skips ambiguous links, historical labels and CEO claims in the staff flow.
-- A profile needs a unique name and link, a matching biography heading and a matching adjacent title. Only a small list of title aliases is normalized. Both pages are from **one employer**. The export includes the roster URL, biography URL and basis for the match. IDs use the employer, name and biography URL. A changed URL can create a second ID. Cross-employer identity resolution needs separate evidence.
+- A profile needs a unique name and link, a matching biography heading and a matching adjacent title. Only a small list of title aliases is normalized. Both pages are from **one employer**. The export includes the roster URL, biography URL and basis for the match. IDs use the employer, name and biography URL. A changed URL can create a second ID. The staff worker can link profiles across employers with corroborating structured evidence. See [identity resolution](docs/rollout.md#identity-resolution).
 - The active export excludes missing or conflicting roles after a completed check. Unchanged deferred roles retain their original expiry. If the whole roster fails, existing evidence still expires after seven days. Historical records remain available for inspection. A missing page does not automatically establish a departure.
 - The separate company channel feed accepts explicit same-domain shared mailboxes and labeled business phone links. It reports normalized syntax or numbering-plan validity only. Delivery, ownership, consent and bounce rates are untested. It does not infer personal addresses, send messages or attach a switchboard to a person.
 

@@ -19,6 +19,12 @@ This inventory covers the source checkout, Python environment and documented pil
 - [Sarah Hoffmann and pyosmium contributors](https://github.com/osmcode/pyosmium) maintain the optional [osmium 4.4.0](https://docs.osmcode.org/pyosmium/latest/user_manual/) bindings (BSD-2-Clause) to [libosmium](https://github.com/osmcode/libosmium) by Jochen Topf and contributors. See upstream notices for bundled components.
 - The optional Python dependency chain includes [Requests](https://github.com/psf/requests) by Kenneth Reitz and contributors, [urllib3](https://github.com/urllib3/urllib3) by Andrey Petrov and contributors, [charset-normalizer](https://github.com/jawah/charset_normalizer) by Ahmed TAHRI and contributors, [certifi](https://github.com/certifi/python-certifi) by its maintainers with [Mozilla's trust store](https://www.mozilla.org/en-US/about/governance/policies/security-group/certs/), and idna listed below. Versions and notices are in [the inventory](THIRD-PARTY-NOTICES.txt).
 
+## Regional expansion and additional rosters
+
+The [regional pilot](docs/rollout.md) credits the [Geofabrik catalog](https://download.geofabrik.de/index-v1.json), OpenStreetMap contributors, individual role-test publishers and the original data licenses. The [manifest](examples/regions.tsv) selects regional download paths. Newly tested Geofabrik extracts included Rhode Island, Delaware, Vermont, New Hampshire, Connecticut, Hawaii, North Dakota, Malta, Bremen, Andorra, Monaco, Berlin, the Isle of Wight and Hamburg.
+
+Initial automated team-page candidates came from [Iantrek](https://iantrekmed.com/about), [MCA Andorra](https://mcaandorra.com/the-firm/team/), [PCC](https://www.pcc.com/team/) and [Vermont Systems](https://vermontsystems.com/team/). Later public website checks retain publisher URLs in the private qualification ledger. The new identity matcher uses [Schema.org sameAs](https://schema.org/sameAs) and a local digest of eligible publisher-declared profile references. LinkedIn did not supply data directly. Firecrawl and DataForSEO documentation informed the comparison, with links in the pilot report.
+
 ## Employer evidence publishers
 
 Links below credit the publishing sites used for manual review. Some original URLs identify individuals. The private review ledger retains those exact URLs alongside the decisions. The two HP entries share a publisher. A contrary finding also deserves attribution.
