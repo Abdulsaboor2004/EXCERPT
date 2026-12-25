@@ -31,3 +31,24 @@ domains = [
     "smartcat.com", "sourcegraph.com", "st.com", "thoughtworks.com", "uipath.com",
     "ukg.com", "visma.com", "workday.com", "ziprecruiter.com",
 ]
+
+# Current employer rosters. A homepage allows one same-host team link.
+[sources.organization.leadership]
+"bechtle.com" = "https://www.bechtle.com/de-en/about-bechtle/company/management"
+"databricks.com" = "https://www.databricks.com/company/leadership-team"
+"elastic.co" = "https://www.elastic.co/about/leadership/"
+"harness.io" = "https://www.harness.io/company/about-us"
+"ionos.com" = "https://www.ionos.com/management"
+"lokalise.com" = "https://lokalise.com/about/"
+"mapbox.com" = "https://www.mapbox.com/company/leadership"
+"nemetschek.com" = "https://www.nemetschek.com/en/company/about-us"
+"netlify.com" = "https://www.netlify.com/about/"
+"pinecone.io" = "https://www.pinecone.io/company/"
+"qt.io" = "https://www.qt.io/investors/governance/management/"
+"suse.com" = "https://www.suse.com/leadership/"
+"tailscale.com" = "https://tailscale.com/company"
+"uipath.com" = "https://www.uipath.com/about-us/leadership/"
+"freeagent.com" = "https://www.freeagent.com/"
+"cloudinary.com" = "https://cloudinary.com/"
+"secondfront.com" = "https://www.secondfront.com/"
+"amplemarket.com" = "https://www.amplemarket.com/"
