@@ -1,0 +1,10 @@
+*
+!requirements.txt
+!LICENSE
+!excerpt/
+!excerpt/*.py
+!examples/
+!examples/*.toml
+!examples/*.html
+!examples/*.jsonl
+**/__pycache__

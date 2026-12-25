@@ -1,0 +1,17 @@
+services:
+  worker:
+    build: .
+    command: ["--config", "examples/demo.toml", "--power", "low", "watch"]
+    restart: unless-stopped
+    init: true
+    read_only: true
+    mem_limit: 512m
+    cpus: 1
+    volumes:
+      - state:/app/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  state:
