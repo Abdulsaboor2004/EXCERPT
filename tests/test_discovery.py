@@ -211,3 +211,210 @@ def test_unselected_market(discovery):
             "GB",
             "https://example.com/executives",
         )
+
+
+def configure_roster(cfg, monkeypatch, page):
+    source = cfg.sources[0]
+    source.organization["markets"] = ["US"]
+    source.organization["leadership"] = {"example.com": "https://www.example.com/team"}
+    monkeypatch.setattr("excerpt.sources.fetch", lambda url: page)
+    return source
+
+
+def test_automatic_role_roundtrip(discovery, tmp_path, monkeypatch):
+    source = configure_roster(
+        discovery,
+        monkeypatch,
+        """
+        <main><h2>Leadership</h2>
+        <article><h3>Test Example</h3><p>Founder and CEO</p></article>
+        <article><h3>Another Person</h3><p>Head of Sales</p></article>
+        <article><h3>Another Person</h3><p>Head of Sales</p></article></main>""",
+    )
+    stats = d.prepare(source)[1]
+    assert stats["leadership"]["checks"] == {"corroborated": 1}
+    assert stats["leadership"]["team_roles"] == 2
+    assert not (tmp_path / "reviews.jsonl").exists()
+    rows = [
+        json.loads(line) for line in (tmp_path / "team.jsonl").read_text().splitlines()
+    ]
+    assert [r["status"] for r in rows] == ["employer_only", "corroborated"]
+    assert "person" not in rows[0]
+    assert rows[1]["person"] == "wd:Q101"
+    monkeypatch.setattr("excerpt.sources.fetch", lambda *_: pytest.fail("cache miss"))
+    store = Store("sqlite:///" + str(tmp_path / "auto.sqlite"))
+    now = int(datetime.now(UTC).timestamp())
+    worker = Worker(store, discovery, lambda: now)
+    assert worker.run_one()["accepted"] == 1
+    worker.clock = lambda: now + d.DAY
+    assert worker.run_one()["accepted"] == 1
+    with store.transaction() as db:
+        assert db.scalar(select(func.count()).select_from(Person)) == 1
+        assert (
+            Pipeline(discovery).describe(db, "wd:Q101", now)["role_source"]
+            == "https://www.example.com/team"
+        )
+        review(source, decision="reject")
+        assert Pipeline(discovery).describe(db, "wd:Q101", now) is None
+    assert not d.prepare(source, offline=True)[0]
+
+
+@pytest.mark.parametrize(
+    ("html", "check"),
+    [
+        (
+            "<div><b>Test Example</b><p>Founder and CTO</p></div><div><b>Someone Else</b><p>CEO</p></div>",
+            "conflict",
+        ),
+        ("<div><b>Test Example</b><p>Former CEO</p></div>", "unresolved"),
+        ("<div><b>Test Example</b><p>CEO Americas</p></div>", "unresolved"),
+        (
+            "<div><b>Test Example</b><p>Co-CEO</p></div><div><b>Someone Else</b><p>Co-CEO</p></div>",
+            "ambiguous",
+        ),
+        (
+            "<div><b>Test Example</b><p>CEO</p></div><div><b>Test Example</b><p>Chief Financial Officer</p></div>",
+            "ambiguous",
+        ),
+        (
+            "<div><b>Test Example</b><p>Chief Executive Officer of Another Company</p></div>",
+            "unresolved",
+        ),
+        (
+            "<section><article>Test Example</article><article>CEO</article></section>",
+            "unresolved",
+        ),
+        (
+            "<div><div class='card'>Test Example</div><div class='card'>CEO</div></div>",
+            "unresolved",
+        ),
+        (
+            "<main><h2>Past leadership</h2><div><b>Test Example</b><p>CEO</p></div></main>",
+            "unresolved",
+        ),
+        ("<div hidden><b>Test Example</b><p>CEO</p></div>", "unresolved"),
+        (
+            "<section><h3>Test Example</h3><p>CEO of Example Group since 2999.</p></section>",
+            "unresolved",
+        ),
+    ],
+)
+def test_wrong_or_ambiguous_roles(discovery, monkeypatch, html, check):
+    source = configure_roster(discovery, monkeypatch, html)
+    profiles, counts = d.prepare(source)
+    assert not profiles
+    assert counts["leadership"]["checks"] == {check: 1}
+
+
+def test_market_and_expiry(discovery, monkeypatch, tmp_path):
+    source = configure_roster(
+        discovery,
+        monkeypatch,
+        "<div><h3>Test Example</h3><p>CEO of Example Group since 2023.</p></div>",
+    )
+    source.organization["markets"] = ["US", "GB"]
+    assert d.prepare(source)[1]["leadership"]["checks"] == {"ambiguous": 1}
+    source.organization["markets"] = ["US"]
+    assert len(d.active_reviews(source)) == 1
+    path = tmp_path / "leadership.json"
+    cache = json.loads(path.read_bytes())
+    cache["example.com"]["checked"] = (
+        datetime.now(UTC) - timedelta(days=8)
+    ).isoformat()
+    path.write_bytes(d.encoded(cache))
+    assert not d.active_reviews(source)
+    assert not d.prepare(source, offline=True)[0]
+
+
+def test_jsonld_requires_employer_and_current_role(discovery, monkeypatch):
+    person = {
+        "@type": "Person",
+        "name": "Test Example",
+        "jobTitle": "Co-CEO",
+        "worksFor": {"@type": "Organization", "name": "Example Group"},
+    }
+    data = {
+        "@graph": [
+            person,
+            dict(person, name="Former Person", endDate="2019"),
+            dict(
+                person,
+                name="Someone Else",
+                worksFor={"@type": "Organization", "name": "Other"},
+            ),
+        ]
+    }
+    page = (
+        '<html><script type="application/ld+json">'
+        + json.dumps(data)
+        + "</script></html>"
+    )
+    source = configure_roster(discovery, monkeypatch, page)
+    profiles, counts = d.prepare(source)
+    assert counts["leadership"]["team_roles"] == 1
+    assert profiles[0]["title"] == "Co-Chief Executive Officer"
+
+
+def test_no_network_for_missing_or_changed_pages(discovery, monkeypatch):
+    source = configure_roster(
+        discovery, monkeypatch, "<div><h3>Test Example</h3><p>CEO</p></div>"
+    )
+    assert not d.prepare(source, offline=True)[0]
+    assert d.prepare(source)[0]
+    source.organization["leadership"]["example.com"] = "https://example.com/leadership"
+    assert not d.active_reviews(source)
+    source.organization["leadership"]["example.com"] = (
+        "https://example.com.evil.org/team"
+    )
+    with pytest.raises(ValueError, match="Invalid employer"):
+        d.prepare(source)
+
+
+def test_landing_page_and_second_robots_check(monkeypatch):
+    from excerpt import sources
+    from excerpt.leadership import collect
+
+    monkeypatch.setattr(
+        sources.socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, 0, ("8.8.8.8", 443))]
+    )
+    monkeypatch.setattr(sources.time, "sleep", lambda _: None)
+    paths = []
+
+    def request(host, path, ip):
+        paths.append(path)
+        if path == "/robots.txt":
+            return "User-agent: *\nDisallow: /team"
+        return '<a href="//another.com/team">Team</a><a href="/company">Company</a><a href="/team">Our Team</a>'
+
+    monkeypatch.setattr(sources, "get", request)
+    row = collect(("example.com", "https://www.example.com/", "Example Group"))
+    assert row["status"] == "robots"
+    assert paths == ["/robots.txt", "/"]
+    assert row["url"] == "https://www.example.com/team"
+
+
+def test_conflicting_current_ceo_holds_prior_review(discovery, monkeypatch):
+    source = configure_roster(
+        discovery, monkeypatch, "<div><h3>Alex Rivers</h3><p>CEO</p></div>"
+    )
+    review(source)
+    assert d.prepare(source)[1]["decisions"] == {"conflict": 1}
+    assert not d.active_reviews(source)
+
+
+def test_homepage_chooses_single_team_link(monkeypatch):
+    from excerpt.leadership import collect
+
+    def fetch(home, follow):
+        assert (
+            follow(
+                '<a href="/about">About</a><a href="/team?ref=1">Team</a><a href="/company/leadership">Leadership</a>'
+            )
+            == home + "company/leadership"
+        )
+        return "<article><h3>Alex Rivers</h3><p>CEO</p></article>"
+
+    monkeypatch.setattr("excerpt.sources.fetch", fetch)
+    row = collect(("example.com", "https://www.example.com/", "Example Group"))
+    assert row["url"] == "https://www.example.com/company/leadership"
+    assert row["roles"] == [{"name": "Alex Rivers", "title": "CEO", "method": "card"}]
