@@ -1,6 +1,6 @@
 # Comparing employment evidence
 
-Use a paired trial to compare how often reviewed employer rosters lead to accepted profiles. This measures the **staff verification stage**. It cannot measure how many originally discovered domains never supplied a usable roster. Record discovery and qualification failures separately. A roster and its linked biography share a publisher.
+Use a paired trial to compare how often reviewed employer rosters lead to accepted profiles. This measures the **staff verification stage**. It cannot measure how many originally discovered domains never supplied a usable roster. Use the [qualification loss report](qualification.md) for upstream failures. A roster and its linked biography share a publisher.
 
 ## Run a paired trial
 

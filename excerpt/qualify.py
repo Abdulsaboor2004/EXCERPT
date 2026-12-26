@@ -21,7 +21,7 @@ from .scoring import links, page_score
 from .selection import candidates, distinctive
 from .sitemaps import InvalidSitemap, discover
 from .sources import Denied, PublicSite
-from .staff import visible
+from .staff import linked_roles, visible
 
 PARKED = re.compile(
     r"domain (?:is )?for sale|buy this domain|coming soon|domain parking|website suspended|under construction|access denied|sign in to continue|just a moment",
@@ -54,6 +54,15 @@ def role_counts(rows):
         key: sum(bool(re.search(pattern, fold(row["title"]))) for row in rows)
         for key, pattern in CATEGORIES.items()
     }
+
+
+def employer_name(item):
+    name = item["name"]
+    country = item.get("country")
+    suffix = {"DE": " (Germany)", "US": " (United States)"}.get(country)
+    if suffix and item.get("region") == "ror/" + country.lower():
+        return name.removesuffix(suffix)
+    return name
 
 
 def check(item):
@@ -104,7 +113,7 @@ def check(item):
             out["pages"] += 1
             doc = visible(page)
             if not depth:
-                if not name_match(doc, item["name"]):
+                if not name_match(doc, employer_name(item)):
                     return {**out, "status": "unconfirmed_name"}
                 out["qualified"] = True
             if depth or any(
@@ -125,6 +134,9 @@ def check(item):
                         "status": "team",
                         "team": url,
                         "roles": len(rows),
+                        "eligible_links": sum(
+                            1 for _ in linked_roles(page, item, url, labels=rows)
+                        ),
                         "categories": counts,
                     }
             if out["route"] == "sitemap":
@@ -141,6 +153,7 @@ def check(item):
             out["route"] = "sitemap"
         out["status"] = "no_roster"
     except Denied as exc:
+        out["denied"] = True
         out["status"] = str(exc)
         if out["sitemap_reads"]:
             out["sitemap_outcome"] = (

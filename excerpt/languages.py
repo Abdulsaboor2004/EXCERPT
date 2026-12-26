@@ -88,6 +88,8 @@ TITLES = {
         "inżynier danych",
     ),
     "sales manager": (
+        "salesmanager",
+        "kierownik ds. sprzedaży",
         "vertriebsmanager",
         "vertriebsmanagerin",
         "gerente de ventas",
@@ -103,6 +105,9 @@ TITLES = {
         "rappresentante di vendita",
     ),
     "product manager": (
+        "chef de produit",
+        "cheffe de produit",
+        "kierownik ds. produktu",
         "produktmanager",
         "produktmanagerin",
         "productmanager",
@@ -110,6 +115,9 @@ TITLES = {
         "gerente de produto",
     ),
     "marketing manager": (
+        "gestor de marketing",
+        "gestora de marketing",
+        "kierownik ds. marketingu",
         "marketingmanager",
         "marketingmanagerin",
         "gerente de marketing",
@@ -127,6 +135,11 @@ TITLES = {
         "inżynier oprogramowania",
     ),
     "software developer": (
+        "développeur de logiciels",
+        "développeuse de logiciels",
+        "sviluppatore di software",
+        "sviluppatrice di software",
+        "software ontwikkelaar",
         "softwareentwickler",
         "softwareentwicklerin",
         "développeur logiciel",
@@ -140,6 +153,9 @@ TITLES = {
         "desenvolvedora de software",
     ),
     "project manager": (
+        "gestor de proyectos",
+        "gestora de proyectos",
+        "chefe de projeto",
         "projektmanager",
         "projektmanagerin",
         "chef de projet",
@@ -166,6 +182,20 @@ TITLES = {
 TRANSLATIONS = {
     word: canonical for canonical, words in TITLES.items() for word in words
 }
+
+
+def translation(value):
+    """A slash may join two whole dictionary labels for a single occupation."""
+    parts = value.split("/")
+    if len(parts) == 1:
+        return TRANSLATIONS.get(value)
+    if len(parts) == 2:
+        left, right = (TRANSLATIONS.get(part.strip()) for part in parts)
+        if left and left == right:
+            return left
+    return None
+
+
 PROFILE_PREFIX = re.compile(
     r"^(?:view profile|profile|profil(?: ansehen)?|voir le profil|ver perfil|perfil|"
     r"vedi profilo|profilo|bekijk profiel|profiel|zobacz profil)\s*[:–—-]\s*",

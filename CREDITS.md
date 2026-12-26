@@ -106,6 +106,12 @@ No specific academic paper, external model weights or training dataset is docume
 
 The [employment trial](docs/trials.md) uses the existing credited SQLAlchemy, Pydantic, lxml and Python projects. The [European Commission ESCO sales manager entry](https://esco.ec.europa.eu/en/classification/occupation?uri=http%3A%2F%2Fdata.europa.eu%2Fesco%2Foccupation%2Fa7594892-ff23-4e2a-aedf-2f967ebca15c) was consulted for occupational terminology. The title pairs are hand-written EXCERPT rules and have no official certification. Tests use synthetic rosters and biographies. The organization-only replay uses the ROR and Overture releases credited above.
 
+## Qualification and multilingual evaluation
+
+The [26 December 2026 comparison](docs/qualification.md) links and credits CosmoCode, BISDN, Hygraph, 7Learnings, Tamr and Newton Energy Group. The ROR and Overture directory credits above apply. We evaluated public organization pages with bounded requests and report aggregate counts. Wistia supplied [terms](https://wistia.com/terms) for a source exclusion. No page content or individual records are redistributed.
+
+This service uses the [ESCO classification](https://esco.ec.europa.eu/) of the European Commission. See the [reuse conditions](https://esco.ec.europa.eu/en/about-esco/faq) and [API guide](https://esco.ec.europa.eu/en/use-esco/use-esco-services-api/esco-web-service-api). The benchmark selects sales, product, marketing and project managers and software developers by [fixed concept identifiers](excerpt/accuracy.py). The normalized alternate sample and selected title equivalents are EXCERPT adaptations, separate from the official classification. The Commission has not certified EXCERPT's matches.
+
 ## Updating these credits
 
 When adding a source, record its publisher, original URL, access date, terms, purpose, changes and downstream attribution. Keep person-specific URLs in the private evidence ledger. When changing dependencies, refresh the notices from the exact installed distributions and review platform-specific binaries and image contents before shipping. A new deployment can have a different dependency inventory.

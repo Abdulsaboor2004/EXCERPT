@@ -438,3 +438,42 @@ def test_translated_linked_employment(title, english):
 )
 def test_translated_role_conflict(bad):
     assert not agrees(bad, {"name": "Jane Doe", "title": "Gerente de ventas"})
+
+
+@pytest.mark.parametrize(
+    ("label", "target"),
+    [
+        ("Projektmanager/Projektmanagerin", "Project Manager"),
+        (
+            "Desarrollador de software / Desarrolladora de software",
+            "Software Developer",
+        ),
+        ("Kierownik ds. produktu", "Product Manager"),
+        ("Développeur de logiciels/Développeuse de logiciels", "Software Developer"),
+    ],
+)
+def test_whole_role_variants(label, target):
+    from excerpt.staff import agreement
+
+    row = {"name": "Anna Smith", "title": label}
+    assert agreement(f"<h1>Anna Smith</h1><p>{target}</p>", row) == "translated"
+    assert agrees(f"<h1>Anna Smith</h1><p>{label}</p>", dict(row, title=target))
+    assert not agrees(f"<h1>Anna Smith</h1><p>Senior {target}</p>", row)
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Projektmanager/Produktmanagerin",
+        "Projektmanager/Leitung",
+        "Projektmanager/Projektmanagerin EMEA",
+        "Projektmanager/in",
+        "Projektmanager/Projektmanagerin/Projektmanager",
+        "Projektmanager/Ehemalige Projektmanagerin",
+    ],
+)
+def test_ambiguous_combination(label):
+    assert not agrees(
+        "<h1>Anna Smith</h1><p>Project Manager</p>",
+        {"name": "Anna Smith", "title": label},
+    )

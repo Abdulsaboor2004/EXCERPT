@@ -11,7 +11,7 @@ from lxml import etree, html
 
 from .contracts import normalize
 from .discovery import encoded
-from .languages import PROFILE_PREFIX, TITLE_PREFIX, TRANSLATIONS
+from .languages import PROFILE_PREFIX, TITLE_PREFIX, translation
 from .leadership import (
     HISTORY,
     NEGATIVE,
@@ -44,7 +44,7 @@ def title_key(text):
     for title, short in ALIASES.items():
         if value in (title, title + " (" + short + ")"):
             return short
-    return TRANSLATIONS.get(value, value)
+    return translation(value) or value
 
 
 def visible(page):
@@ -171,7 +171,7 @@ def agreement(page, row):
     left, right = identity(row["title"]), identity(value)
     if left == right:
         return "literal"
-    if any(key.strip(" .") in TRANSLATIONS for key in (left, right)):
+    if any(translation(key.strip(" .")) for key in (left, right)):
         return "translated"
     return "alias"
 
