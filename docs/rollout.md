@@ -116,6 +116,25 @@ In a separate test of ten selected employer rosters, [RIT Services](https://rit.
 
 [Jobasoft](https://jobasoft.de/unternehmen/team), [jwied](https://www.jwied.de/team) and [Faktor E](https://www.faktor-e.de/agentur/team) yielded no eligible pairs. The staff checker stopped on a [newcubator](https://www.newcubator.com/team) redirect and on challenge markers at [Roland Berger](https://www.rolandberger.com/fr/locations/france/experts), [Espacité](https://www.espacite.com/notre-equipe/), [Sparring Capital](https://sparringcapital.com/equipe/) and [Convergence](https://www.agence-convergence.com/agence/lequipe). No paid API was used.
 
+## Sitemap status
+
+`python -m excerpt.qualify status` reports attempted map reads in `sitemap_reads` (including policy refusals), successful XML parses in `sitemap_parsed` and discovered team pages in `sitemap_teams`. `sitemap_outcomes` counts the latest stored result per domain. A logical attempt can stop before any HTTP request. Older rows contribute to legacy counters where available and appear as `legacy_unknown`. Their parse counts cannot be reconstructed.
+
+| Outcome | Meaning |
+|---|---|
+| `not_reached` | An earlier check ended before the sitemap stage |
+| `navigation_success` | The home page or an explicit navigation link yielded a roster |
+| `no_declaration` | No eligible map declaration in robots rules |
+| `no_child_map` | Index has no eligible unvisited child, including self-references |
+| `no_team_url` | A valid URL set supplied no eligible team link |
+| `budget_exhausted` | Another index would exceed the two-map limit |
+| `invalid_xml` | Invalid or unsupported sitemap document |
+| `denied` | Policy, HTTP or other collection stop at map or candidate stage |
+| `transport_failure`, `parse_error` | Request failed or content processing failed |
+| `empty_candidate`, `roster_found` | Candidate returned zero or at least one eligible role |
+
+Overall status remains separate. The diagnostics do not add requests or store page contents. The running baseline predates these counters.
+
 ## 24-hour benchmark
 
 ```sh

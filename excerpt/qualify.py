@@ -13,13 +13,13 @@ from pathlib import Path
 
 from lxml import etree
 
-from .companies import ATTRIBUTION, DOMAIN, NON_COMMERCIAL, init
+from .companies import DOMAIN, NON_COMMERCIAL, init
 from .languages import CATEGORIES, TEAM, fold
 from .leadership import extract
 from .navigation import Navigator
 from .scoring import links, page_score
 from .selection import candidates, distinctive
-from .sitemaps import discover
+from .sitemaps import InvalidSitemap, discover
 from .sources import Denied, PublicSite
 from .staff import visible
 
@@ -70,6 +70,8 @@ def check(item):
         "factors": {},
         "redirects": 0,
         "sitemap_reads": 0,
+        "sitemap_parsed": 0,
+        "sitemap_outcome": "not_reached",
         "route": "homepage",
         "selection": {
             key: item[key]
@@ -117,12 +119,16 @@ def check(item):
                         **out,
                         "score": score,
                         "factors": factors,
+                        "sitemap_outcome": "roster_found"
+                        if out["route"] == "sitemap"
+                        else "navigation_success",
                         "status": "team",
                         "team": url,
                         "roles": len(rows),
                         "categories": counts,
                     }
             if out["route"] == "sitemap":
+                out["sitemap_outcome"] = "empty_candidate"
                 break
             link = next_page(doc, url, visited) if depth < 2 else None
             if link:
@@ -136,6 +142,10 @@ def check(item):
         out["status"] = "no_roster"
     except Denied as exc:
         out["status"] = str(exc)
+        if out["sitemap_reads"]:
+            out["sitemap_outcome"] = (
+                "invalid_xml" if isinstance(exc, InvalidSitemap) else "denied"
+            )
     except (
         ValueError,
         HTTPException,
@@ -145,6 +155,14 @@ def check(item):
         RecursionError,
     ) as exc:
         out["status"] = type(exc).__name__
+        if out["sitemap_reads"]:
+            out["sitemap_outcome"] = (
+                "parse_error"
+                if isinstance(
+                    exc, (etree.Error, ValueError, RecursionError, OverflowError)
+                )
+                else "transport_failure"
+            )
     return out
 
 
@@ -190,6 +208,8 @@ def record(db, item, result, seconds):
 def summary(db, since=0):
     statuses = Counter()
     categories = Counter()
+    sitemap_outcomes = Counter()
+    sitemap_parsed = 0
     checked = qualified = roles = sitemap_reads = sitemap_teams = 0
     seconds = 0
     for row in db.execute("SELECT * FROM qualification WHERE checked>=?", (since,)):
@@ -201,6 +221,8 @@ def summary(db, since=0):
         details = json.loads(row["details"])
         categories.update(details["categories"])
         sitemap_reads += details.get("sitemap_reads", 0)
+        sitemap_parsed += details.get("sitemap_parsed", 0)
+        sitemap_outcomes[details.get("sitemap_outcome", "legacy_unknown")] += 1
         sitemap_teams += int(
             details.get("route") == "sitemap" and row["status"] == "team"
         )
@@ -210,6 +232,8 @@ def summary(db, since=0):
         "team_pages": statuses["team"],
         "candidate_roles": roles,
         "sitemap_reads": sitemap_reads,
+        "sitemap_parsed": sitemap_parsed,
+        "sitemap_outcomes": dict(sitemap_outcomes),
         "sitemap_teams": sitemap_teams,
         "categories": dict(categories),
         "statuses": dict(statuses),
@@ -232,11 +256,14 @@ def main():
     try:
         if args.action == "plan":
             for job in candidates(db, args.limit, int(time.time())):
-                print(json.dumps({**job, "attribution": ATTRIBUTION}))
+                credit = db.execute(
+                    "SELECT attribution FROM imports WHERE region=?", (job["region"],)
+                ).fetchone()[0]
+                print(json.dumps({**job, "attribution": credit}))
             return
         if args.action == "teams":
             for r in db.execute(
-                """SELECT q.* FROM qualification q JOIN candidates c USING(domain,country,name,region)
+                """SELECT q.*,i.attribution FROM qualification q JOIN candidates c USING(domain,country,name,region) JOIN imports i USING(region)
                     WHERE q.team IS NOT NULL AND q.checked>? ORDER BY coalesce(json_extract(q.details,'$.score'),0) DESC,q.domain""",
                 (time.time() - 7 * 86400,),
             ):
@@ -245,7 +272,6 @@ def main():
                         {
                             **dict(r),
                             "details": json.loads(r["details"]),
-                            "attribution": ATTRIBUTION,
                         }
                     )
                 )

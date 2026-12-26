@@ -104,7 +104,10 @@ def run_site(monkeypatch, responses):
     def get(host, path, ip):
         assert host == "example.com"
         paths.append(path)
-        return responses[path]
+        result = responses[path]
+        if isinstance(result, Exception):
+            raise result
+        return result
 
     monkeypatch.setattr(sources, "get", get)
     monkeypatch.setattr(sources, "resolve", lambda h: "8.8.8.8")
@@ -137,6 +140,8 @@ def test_map_index(monkeypatch):
         "/page-sitemap.xml",
         "/fr/notre-equipe/",
     ]
+    assert result["sitemap_outcome"] == "roster_found"
+    assert result["sitemap_parsed"] == 2
     assert result["route"] == "sitemap" and result["sitemap_reads"] == 2
     assert result["team"] == BASE + "fr/notre-equipe/" and result["roles"] == 1
 
@@ -150,6 +155,7 @@ def test_navigation_wins(monkeypatch):
             "/roster": TEAM,
         },
     )
+    assert result["sitemap_outcome"] == "navigation_success"
     assert result["route"] == "navigation" and result["sitemap_reads"] == 0
     assert paths == ["/robots.txt", "/", "/roster"]
 
@@ -171,6 +177,8 @@ def test_map_robots(monkeypatch):
             },
         )
         assert result["status"] == "robots" and path not in paths
+        assert result["sitemap_outcome"] == "denied"
+        assert result["sitemap_parsed"] == int(path == "/team")
 
 
 def test_map_budget(monkeypatch):
@@ -183,6 +191,7 @@ def test_map_budget(monkeypatch):
             "/index.xml": xml(BASE + "extra.xml", index=True),
         },
     )
+    assert result["sitemap_outcome"] == "budget_exhausted"
     assert result["status"] == "no_roster" and len(paths) == 4
     assert result["sitemap_reads"] == 2
 
@@ -299,3 +308,85 @@ def test_disagreement_across_layouts():
     <article><span>FR</span><h3>Anne Martin</h3><p>Ingénieure logiciel</p><p>Longer biography.</p></article></main>"""
     assert len(extract(html, "Example")) == 2
     assert not list(linked_roles(html, ITEM, BASE + "team"))
+
+
+def test_matched_no_declaration(monkeypatch):
+    result, paths = run_site(monkeypatch, {"/robots.txt": "User-agent: *", "/": HOME})
+    assert result["status"] == "no_roster"
+    assert result["sitemap_outcome"] == "no_declaration"
+    assert result["sitemap_reads"] == result["sitemap_parsed"] == 0
+    assert paths == ["/robots.txt", "/"]
+
+
+@pytest.mark.parametrize(
+    ("body", "outcome", "parsed", "status"),
+    [
+        (xml(BASE + "sitemap.xml", index=True), "no_child_map", 1, "no_roster"),
+        (xml("https://other.example/team"), "no_team_url", 1, "no_roster"),
+        ("<urlset>", "invalid_xml", 0, "invalid sitemap"),
+        (TimeoutError(), "transport_failure", 0, "TimeoutError"),
+        (Denied("HTTP 403"), "denied", 0, "HTTP 403"),
+        (Denied("challenge"), "denied", 0, "challenge"),
+    ],
+)
+def test_map_stop(monkeypatch, body, outcome, parsed, status):
+    result, paths = run_site(
+        monkeypatch, {"/robots.txt": ROBOTS, "/": HOME, "/sitemap.xml": body}
+    )
+    assert paths == ["/robots.txt", "/", "/sitemap.xml"]
+    assert result["sitemap_reads"] == 1 and result["sitemap_parsed"] == parsed
+    assert result["sitemap_outcome"] == outcome and result["status"] == status
+
+
+@pytest.mark.parametrize(
+    ("body", "outcome"),
+    [
+        (TEAM, "roster_found"),
+        (HOME, "empty_candidate"),
+        (TimeoutError(), "transport_failure"),
+        (Denied("HTTP 429"), "denied"),
+    ],
+)
+def test_direct_candidate(monkeypatch, body, outcome):
+    result, paths = run_site(
+        monkeypatch,
+        {
+            "/robots.txt": ROBOTS,
+            "/": HOME,
+            "/sitemap.xml": xml(BASE + "team", BASE + "staff"),
+            "/team": body,
+        },
+    )
+    assert paths == ["/robots.txt", "/", "/sitemap.xml", "/team"]
+    assert result["sitemap_reads"] == result["sitemap_parsed"] == 1
+    assert result["sitemap_outcome"] == outcome
+
+
+def test_status_handles_legacy_rows(tmp_path, monkeypatch, capsys):
+    db = qualify.connect(tmp_path)
+    job = ITEM | {"country": "GB", "region": "europe/uk", "url": BASE}
+    result, _ = run_site(
+        monkeypatch,
+        {
+            "/robots.txt": ROBOTS,
+            "/": HOME,
+            "/sitemap.xml": xml(BASE + "team"),
+            "/team": TEAM,
+        },
+    )
+    qualify.record(db, job, result, 1)
+    legacy = {
+        k: v
+        for k, v in result.items()
+        if k not in ("sitemap_parsed", "sitemap_outcome")
+    }
+    qualify.record(db, job | {"domain": "legacy.example"}, legacy, 1)
+    db.close()
+    with patch("sys.argv", ["qualify", "--root", str(tmp_path), "status"]):
+        qualify.main()
+    text = capsys.readouterr().out
+    data = json.loads(text)
+    assert data["sitemap_outcomes"] == {"legacy_unknown": 1, "roster_found": 1}
+    assert data["sitemap_reads"] == 2 and data["sitemap_parsed"] == 1
+    assert data["sitemap_teams"] == 2
+    assert "example" not in text and "Anne" not in text

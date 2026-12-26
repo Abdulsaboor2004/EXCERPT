@@ -17,11 +17,15 @@ SKIP = re.compile(
 )
 
 
+class InvalidSitemap(Denied):
+    """The fetched content failed the sitemap format or size checks."""
+
+
 def parse(body):
     """Reject malformed documents, DTDs, unexpected roots and oversized feeds."""
     raw = body.encode("utf-8")
     if len(raw) > MAX_PAGE or b"<!DOCTYPE" in raw or b"\x00" in raw:
-        raise Denied("invalid sitemap")
+        raise InvalidSitemap("invalid sitemap")
     parser = etree.XMLParser(
         encoding="utf-8",
         load_dtd=False,
@@ -33,12 +37,12 @@ def parse(body):
     try:
         doc = etree.fromstring(raw, parser)
     except etree.XMLSyntaxError as exc:
-        raise Denied("invalid sitemap") from exc
+        raise InvalidSitemap("invalid sitemap") from exc
     if doc.getroottree().docinfo.doctype or len(doc) > MAX_ENTRIES:
-        raise Denied("invalid sitemap")
+        raise InvalidSitemap("invalid sitemap")
     ns = NS if doc.tag.startswith(NS) else ""
     if doc.tag not in (ns + "sitemapindex", ns + "urlset"):
-        raise Denied("invalid sitemap")
+        raise InvalidSitemap("invalid sitemap")
     index = doc.tag == ns + "sitemapindex"
     values = []
     for entry in doc.iterchildren(ns + ("sitemap" if index else "url")):
@@ -91,14 +95,20 @@ def discover(site, base, stats):
     host = urlsplit(base).netloc
     addr = choose(site.sites[host].robots.sitemaps, base, site.visited, xml=True)
     if not addr:
+        stats["sitemap_outcome"] = "no_declaration"
         return None
     for _ in range(2):
         stats["sitemap_reads"] += 1
         body, final = site.read(addr)
         if not urlsplit(final).path.lower().endswith(".xml"):
-            raise Denied("invalid sitemap")
+            raise InvalidSitemap("invalid sitemap")
         index, values = parse(body)
+        stats["sitemap_parsed"] += 1
         addr = choose(values, final, site.visited, xml=index)
-        if not index or not addr:
+        if not addr:
+            stats["sitemap_outcome"] = "no_child_map" if index else "no_team_url"
+            return None
+        if not index:
             return addr
+    stats["sitemap_outcome"] = "budget_exhausted"
     return None

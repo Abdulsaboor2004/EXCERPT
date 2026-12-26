@@ -178,6 +178,10 @@ def osm_rows(path, country):
 
 def refresh(db, region, country, rows):
     """Atomic replacement per region. Preserve earlier evidence if a read fails."""
+    if db.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='directory_records'"
+    ).fetchone():
+        raise ValueError("Use separate roots for Geofabrik and other directories")
     if country not in PRIMARY or not REGION.fullmatch(region):
         raise ValueError("Invalid market or region")
     with db:
