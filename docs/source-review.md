@@ -57,7 +57,7 @@ The [Overture Places release](https://stac.overturemaps.org/2026-12-16.0/places/
 | Central Berlin | [00011](https://stac.overturemaps.org/2026-12-16.0/places/place/00011/00011.json) | 51,101 | 389 | 385 | 96 | 0 | 35 | 22,682,846 | 85.7 |
 | Boston and Cambridge area | [00006](https://stac.overturemaps.org/2026-12-16.0/places/place/00006/00006.json) | 28,693 | 62 | 62 | 73 | 0 | 23 | 14,760,125 | 58.7 |
 
-**Geography changes the result.** All 96 Berlin ROR candidates share one GeoNames point. In Massachusetts 69 of 73 share one point. Overture returned 343 and 49 distinct coordinates respectively. Each Overture sample also had one host present elsewhere in the global ROR candidate directory. Zero in-box overlap cannot establish nationwide uniqueness. Treat ROR location as locality evidence. Match by reviewed metro areas and sectors before comparing qualification rates. No employer sites were accessed in these tests.
+**Geography changes the result.** All 96 Berlin ROR candidates share one GeoNames point. In Massachusetts 69 of 73 share one point. Overture returned 343 and 49 distinct coordinates respectively. Each Overture sample also had one host present elsewhere in the global ROR candidate directory. Across both Overture samples, 445 of 447 distinct hosts were absent from the full filtered ROR directory. The three snapshots yielded 10,901 distinct candidate hosts in total. Zero in-box overlap cannot establish nationwide uniqueness. Treat ROR location as locality evidence. Match by reviewed metro areas and sectors before comparing qualification rates. No employer sites were accessed in these tests.
 
 ## Reproduce locally
 
@@ -91,3 +91,16 @@ Run `python -m excerpt.coverage --trials data/trials.jsonl` on a separate, priva
 Each line is one attempt, including failures and retries. Pass only opaque canonical IDs already accepted by the evidence pipeline. Never use names, emails, URLs, job labels or directory IDs for this field. The tool trusts that upstream decision. It does not read the benchmark or accept identities itself. Limits are 100,000 rows, 64 KiB per line and 16 MiB total.
 
 Each report pools unique IDs within each cohort. Shared hosts form their own group outside the exclusive per-source and regional rates. Retries add worker time and API expense without adding another domain. Rates with zero denominators and incomplete optional stage counts are null. Candidate observations count repetitions. API spend defaults to zero for free trials and excludes hardware. The sensitivity section removes the highest-yield host in each exclusive cohort and recomputes uniqueness. Never sum regional unique counts. These metrics require actual trials before ranking sources by accepted professionals.
+
+## Matched offline plans
+
+For a fairer trial, prepare a local JSON Lines review with one row per reviewed host. A synthetic row looks like `{"domain":"sample.test","metro":"de-berlin","sector":"software"}`. Use independently checked metro and sector labels. Avoid inferring either from a generic company label or an exact locality coordinate. Choose a seed and per-group cap before seeing results.
+
+```sh
+python -m excerpt.coverage --snapshots data/pilot/ror data/pilot/berlin \
+  --reviewed data/reviewed.jsonl --seed pilot-01 --per-group 10 --plan data/plan.jsonl
+```
+
+Unlike the geographic overlap report, sampling uses full snapshot membership so a shared host with different coordinates is still held out. Unknown or duplicate review hosts stop the run. Each metro and sector pair contributes equal numbers from the two exclusive pools, capped by the smaller pool and the requested limit. No matches means no output file. The console reports counts by stratum. Omit `--plan` to keep only the summary. A new plan is created with owner-only permissions on Linux. It never overwrites an existing path and does not launch a crawler.
+
+The ledger also accepts an optional `attempt_id`. Once supplied on one row it must be present and unique for every attempt. Retries get new attempt IDs. Duplicate IDs fail the comparison to prevent accidental replay. Unkeyed historical ledgers cannot detect replay.

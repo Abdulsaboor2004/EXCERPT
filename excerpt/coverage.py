@@ -2,8 +2,10 @@
 
 import argparse
 import csv
+import hashlib
 import io
 import json
+import os
 import sqlite3
 from collections import Counter, defaultdict
 from contextlib import closing
@@ -99,22 +101,9 @@ def audit(path, baseline):
     }
 
 
-class Trial(BaseModel):
-    """One attempt. Canonical opaque IDs are supplied after identity resolution."""
-
-    model_config = ConfigDict(
-        extra="forbid", strict=True, allow_inf_nan=False, hide_input_in_errors=True
-    )
-    source: str = Field(pattern=r"^[a-z0-9_-]{1,48}$")
-    region: str = Field(pattern=r"^[a-z0-9_/-]{1,96}$")
+class Host(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
     domain: str
-    seconds: float = Field(ge=0, le=86400)
-    failed: bool
-    api_usd: float = Field(default=0, ge=0, le=1000000)
-    employer_match: bool | None = None
-    team_found: bool | None = None
-    candidate_labels: int | None = Field(default=None, ge=0, le=1000000)
-    accepted_ids: list[str]
 
     @field_validator("domain")
     @classmethod
@@ -123,6 +112,29 @@ class Trial(BaseModel):
         if len(domain) > 253 or not DOMAIN.fullmatch(domain):
             raise ValueError("Expected a host")
         return domain
+
+
+class Review(Host):
+    metro: str = Field(pattern=r"^[a-z0-9_-]{1,48}$")
+    sector: str = Field(pattern=r"^[a-z0-9_-]{1,48}$")
+
+
+class Trial(Host):
+    """One attempt. Canonical opaque IDs are supplied after identity resolution."""
+
+    model_config = ConfigDict(
+        extra="forbid", strict=True, allow_inf_nan=False, hide_input_in_errors=True
+    )
+    source: str = Field(pattern=r"^[a-z0-9_-]{1,48}$")
+    region: str = Field(pattern=r"^[a-z0-9_/-]{1,96}$")
+    attempt_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,96}$")
+    seconds: float = Field(ge=0, le=86400)
+    failed: bool
+    api_usd: float = Field(default=0, ge=0, le=1000000)
+    employer_match: bool | None = None
+    team_found: bool | None = None
+    candidate_labels: int | None = Field(default=None, ge=0, le=1000000)
+    accepted_ids: list[str]
 
     @model_validator(mode="after")
     def valid_ids(self):
@@ -171,6 +183,9 @@ def _rates(rows):
 
 def compare_trials(records):
     rows = [Trial.model_validate(row) for row in records]
+    attempts = {row.attempt_id for row in rows if row.attempt_id is not None}
+    if attempts and len(attempts) != len(rows):
+        raise ValueError("Provide one unique attempt ID per row or omit all IDs")
     owners = defaultdict(set)
     for row in rows:
         owners[row.domain].add(row.source)
@@ -200,7 +215,7 @@ def compare_trials(records):
     return {"overall": _rates(rows), "shared": _rates(shared), "sources": sources}
 
 
-def read_trials(path):
+def read_trials(path, model=Trial):
     with path.open("rb") as stream:
         number = 0
         while line := stream.readline(65537):
@@ -208,9 +223,9 @@ def read_trials(path):
             if len(line) > 65536 or number > 100000 or stream.tell() > 16 * 1024**2:
                 raise ValueError("Trial input exceeds the offline budget")
             try:
-                yield Trial.model_validate_json(line)
+                yield model.model_validate_json(line)
             except ValueError:
-                raise ValueError(f"Invalid trial at line {number}") from None
+                raise ValueError(f"Invalid {model.__name__} at line {number}") from None
 
 
 def _snapshot(root, source, bounds=None):
@@ -261,6 +276,73 @@ def compare_snapshots(ror, overture):
     }
 
 
+def matched_sample(membership, labels, limit, seed):
+    """Balance reviewed strata without inferring a sector or a locality from the source."""
+    if set(membership) != {"ror", "overture"} or not 1 <= limit <= 1000 or not seed:
+        raise ValueError("Expected two sources, a seed and a limit from 1 to 1000")
+    union = membership["ror"] | membership["overture"]
+    shared = membership["ror"] & membership["overture"]
+    seen = set()
+    strata = defaultdict(lambda: {"ror": [], "overture": []})
+    for label in labels:
+        row = Review.model_validate(label)
+        if row.domain in seen or row.domain not in union:
+            raise ValueError("Duplicate or unknown review host")
+        seen.add(row.domain)
+        if row.domain in shared:
+            continue
+        source = "ror" if row.domain in membership["ror"] else "overture"
+        strata[row.metro, row.sector][source].append(row.domain)
+
+    def ordering(domain):
+        return hashlib.sha256(f"{seed}|{domain}".encode()).digest()
+
+    plan = []
+    groups = []
+    for (metro, sector), pools in sorted(strata.items()):
+        available = {source: len(domains) for source, domains in pools.items()}
+        size = min(limit, *available.values())
+        groups.append({"metro": metro, "sector": sector, **available, "pairs": size})
+        for source, domains in pools.items():
+            for domain in sorted(domains, key=ordering)[:size]:
+                plan.append(
+                    {
+                        "source": source,
+                        "domain": domain,
+                        "metro": metro,
+                        "sector": sector,
+                    }
+                )
+    return {
+        "shared": len(shared),
+        "unreviewed": len(union - shared - seen),
+        "pairs": len(plan) // 2,
+        "unpaired_strata": sum(not group["pairs"] for group in groups),
+        "strata": groups,
+    }, plan
+
+
+def sample_roots(roots, reviewed, limit, seed, output):
+    membership = {}
+    for source, root in zip(("ror", "overture"), roots, strict=True):
+        uri = (root / "companies.sqlite").resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            if db.execute("SELECT source FROM snapshot").fetchall() != [(source,)]:
+                raise ValueError("Expected ROR then Overture snapshots")
+            membership[source] = {
+                r[0] for r in db.execute("SELECT domain FROM observations")
+            }
+    report, plan = matched_sample(
+        membership, read_trials(reviewed, Review), limit, seed
+    )
+    if output and plan:
+        fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            for row in plan:
+                print(json.dumps(row), file=stream)
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
@@ -276,9 +358,35 @@ def main():
         type=Path,
         help="Offline companies.sqlite snapshot",
     )
+    parser.add_argument(
+        "--reviewed", type=Path, help="JSON Lines of reviewed metro and sector labels"
+    )
+    parser.add_argument("--per-group", type=int)
+    parser.add_argument("--seed")
+    parser.add_argument(
+        "--plan", type=Path, help="Optional new private JSON Lines plan"
+    )
     args = parser.parse_args()
     if args.directory and not args.ror:
         parser.error("--directory goes with --ror")
+    if args.reviewed and not args.snapshots:
+        parser.error("--reviewed requires --snapshots")
+    if not args.reviewed and any(
+        v is not None for v in (args.per_group, args.seed, args.plan)
+    ):
+        parser.error("Sampling options require --reviewed")
+    if args.reviewed:
+        if not args.per_group or not args.seed:
+            parser.error("Choose --per-group and --seed before sampling")
+        print(
+            json.dumps(
+                sample_roots(
+                    args.snapshots, args.reviewed, args.per_group, args.seed, args.plan
+                ),
+                indent=2,
+            )
+        )
+        return
     if args.snapshots:
         print(json.dumps(compare_snapshots(*args.snapshots), indent=2))
         return

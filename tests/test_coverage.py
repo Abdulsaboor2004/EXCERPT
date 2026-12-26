@@ -191,6 +191,21 @@ def test_snapshot_comparison(tmp_path):
     assert ".test" not in json.dumps(result)
     with pytest.raises(ValueError):
         compare_snapshots(b, a)
+    from excerpt.coverage import sample_roots
+
+    review = tmp_path / "label.jsonl"
+    output = tmp_path / "plan.jsonl"
+    review.write_text(
+        "".join(
+            json.dumps({"metro": "sample", "sector": "it", "domain": domain}) + "\n"
+            for domain in ("a.test", "b.test")
+        )
+    )
+    assert sample_roots([a, b], review, 1, "demo", output)["pairs"] == 1
+    assert len(output.read_text().splitlines()) == 2
+    assert output.stat().st_mode & 0o077 == 0
+    with pytest.raises(FileExistsError):
+        sample_roots([a, b], review, 1, "demo", output)
 
 
 def test_funnel_and_spend():
@@ -211,3 +226,44 @@ def test_funnel_and_spend():
     partial = compare_trials([row, trial("b.test", 1, [])])["overall"]
     assert partial["matched_domains"] is None
     assert partial["candidate_label_observations"] is None
+
+
+def test_matched_sampler_is_stable_balanced_and_private():
+    from excerpt.coverage import matched_sample
+
+    membership = {
+        "ror": {"a.test", "b.test", "shared.test", "c.test", "missing.test"},
+        "overture": {"d.test", "shared.test", "e.test"},
+    }
+    labels = [
+        {"domain": x + ".test", "metro": "de-berlin", "sector": "it"}
+        for x in ("a", "b", "d", "shared")
+    ]
+    labels.extend(
+        [
+            {"domain": "c.test", "metro": "us-boston", "sector": "it"},
+            {"domain": "e.test", "metro": "us-boston", "sector": "finance"},
+        ]
+    )
+    report, chosen = matched_sample(membership, labels, 2, "pilot")
+    assert report["shared"] == 1 and report["unreviewed"] == 1
+    assert report["unpaired_strata"] == 2 and report["pairs"] == 1
+    assert {row["source"] for row in chosen} == set(membership)
+    assert len(chosen) == 2 and all(row["metro"] == "de-berlin" for row in chosen)
+    assert ".test" not in json.dumps(report)
+    assert (report, chosen) == matched_sample(membership, reversed(labels), 2, "pilot")
+    with pytest.raises(ValueError):
+        matched_sample(
+            membership, [*labels, dict(labels[0], domain="WWW.A.TEST")], 2, "pilot"
+        )
+    with pytest.raises(ValueError):
+        matched_sample(membership, [dict(labels[0], domain="unknown.test")], 2, "pilot")
+
+
+def test_replayed_trial_id():
+    from excerpt.coverage import compare_trials
+
+    row = trial("sample.test", 1, []) | {"attempt_id": "one"}
+    with pytest.raises(ValueError, match="unique"):
+        compare_trials([row, row])
+    assert compare_trials([row, dict(row, attempt_id="two")])["overall"]["domains"] == 1

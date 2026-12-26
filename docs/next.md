@@ -10,16 +10,15 @@ The first milestone is reliable, low-cost unattended collection. The long-term t
 - `selection.py` ranks recorded hosts. `qualify.py` matches employers and tries navigation, then `sitemaps.py`. `navigation.py` and `sources.py` own network policy. `scoring.py` ranks review candidates.
 - `languages.py` and `leadership.py` extract names and roles. `staff.py` checks linked biographies. `resolution.py` resolves identities. `backlog.py` schedules rechecks. `worker.py` persists the evidence.
 - [Pilot results](rollout.md#ranked-selection-and-sitemaps) include 24 directory checks and a separate French and German test. Five sitemap attempts supplied no extra rosters. Five same-employer roles were corroborated in the separate test. The original 24-hour run used older code. Do not mix those samples or restart the run.
-- With requirements-directory.txt installed, the last test baseline was 227 tests each on SQLite and PostgreSQL. Use SQLite for local development. PostgreSQL tests need an isolated test instance.
+- With requirements-directory.txt installed, the last test baseline was 229 tests each on SQLite and PostgreSQL. Use SQLite for local development. PostgreSQL tests need an isolated test instance.
 - Sitemap diagnostics and legacy-row handling are implemented. See [status fields](rollout.md#sitemap-status). The [source review](source-review.md) reports 10,820 ROR website hosts absent from the partial OSM sample. These are offline counts. Never interpret the difference as verified leads.
 - The [directory pilot](source-review.md#ror-and-overture-pilot) produced 10,456 ROR candidates and 385 Berlin and 62 Boston-area Overture candidates. The offline plan worked in each directory. No professional yields have been measured from these samples.
 - `directory.py` builds isolated snapshots. `overture.py` projects Places fields from a single shard. `coverage.py` compares snapshots and summarizes private trial ledgers. Keep accepted identities separate from directory candidates.
+- [Matched offline plans](source-review.md#matched-offline-plans) balance reviewed metro and sector groups. Shared hosts are removed using full snapshot membership. The ledger rejects replayed attempt IDs when supplied. The sampler has only been tested with synthetic labels.
 
-## Next task — matched trial design
+## Next task — trial logging
 
-Build a deterministic offline sampler in `excerpt/coverage.py` with synthetic tests in `tests/test_coverage.py`. Start with equal-sized disjoint groups by reviewed metro and sector, reserving shared hosts separately. Report unmatched rows and insufficient strata. ROR coordinates cluster at locality centers and ROR company type alone cannot establish sector. Require a reviewed mapping. Do not equate coordinates with precise offices or fabricate sector matches. See the [comparison design](source-review.md#proposed-comparison).
-
-Then connect trial logging to the existing approval and identity resolution paths using synthetic attempts. Count failed domains, elapsed worker time and API costs. Reject duplicate attempt IDs on replay. No real publisher checks until the samples and permissions have been reviewed.
+Connect trial logging to the existing approval and identity resolution paths using synthetic attempts. Begin with a test for crash recovery after an attempted domain is recorded. Use an idempotent write and a stable attempt ID. Retries accumulate time and cost while keeping unique accepted IDs separate from candidate labels. Export to the [trial ledger](source-review.md#trial-ledger). Do not add live benchmark dependencies to offline analysis. ROR company type cannot establish sector. Confirm metro and sector mappings before a real paired trial.
 
 ## Later work, in order
 
