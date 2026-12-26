@@ -204,7 +204,18 @@ def normalize(kind, value, country):
     return None
 
 
+TrialLabel = Annotated[str, Field(pattern=r"^[a-z0-9_-]{1,48}$")]
+
+
+class TrialConfig(Strict):
+    campaign: TrialLabel
+    source: TrialLabel
+    region: TrialLabel
+    sector: TrialLabel
+
+
 class Source(Strict):
+    trial: TrialConfig | None = None
     id: Key
     driver: Key
     path: str
@@ -241,6 +252,12 @@ class Settings(Strict):
             if s.driver in ("https", "staff")
         ]
         for s in self.sources:
+            if s.trial:
+                if s.driver != "staff":
+                    raise ValueError("Trials require a reviewed staff source")
+                from .leadership import target
+
+                target(s.path, s.organization.get("domain", ""))
             if s.driver == "staff":
                 org = s.organization
                 if (

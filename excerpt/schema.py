@@ -220,3 +220,38 @@ class RoleNeed(Base):
     reason: M[str]
     attempts: M[int]
     due: M[int] = field(index=True)
+
+
+class TrialAttempt(Base):
+    """One staff lease, recorded independently of mutable job counters."""
+
+    __tablename__ = "trial_attempts"
+    id: M[str] = field(primary_key=True)
+    campaign: M[str] = field(index=True)
+    publisher: M[str]
+    source: M[str]
+    region: M[str]
+    sector: M[str]
+    domain: M[str]
+    started: M[int]
+    status: M[str]
+    seconds: M[float] = field(default=0)
+    api_usd: M[float]
+    labels: M[int] = field(default=0)
+    linked: M[int] = field(default=0)
+    checked: M[int] = field(default=0)
+    corroborated: M[int] = field(default=0)
+    disagreements: M[int] = field(default=0)
+    denied: M[int] = field(default=0)
+    unavailable: M[int] = field(default=0)
+
+
+class TrialPerson(Base):
+    __tablename__ = "trial_people"
+    attempt: M[str] = field(
+        ForeignKey("trial_attempts.id", ondelete="CASCADE"), primary_key=True
+    )
+    person: M[str] = field(
+        ForeignKey("people.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    method: M[str]

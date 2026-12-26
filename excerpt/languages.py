@@ -68,13 +68,52 @@ ROLE_PREFIX = (
 )
 
 CATEGORIES = {
-    "sales": r"\b(?:sales|account (?:executive|manager)|business development|vertrieb\w*|commerciale?s?|ventes|ventas|vendas|vendite|verkoop\w*|sprzedazy)\b",
+    "sales": r"\b(?:sales|account (?:executive|manager)|business development|vertrieb\w*|commerciale?s?|ventes|ventas|vendas|vendite|vendita|verkoop\w*|sprzedazy)\b",
     "managers": r"\b(?:managers?|directors?|head of|team lead|\w*leiter(?:in)?|\w*manager(?:in)?|geschaftsfuhrer(?:in)?|geschaftsfuhrung|directeur|directrice|responsable|chef(?:fe)? de|gerente|directora|jef[ea]|direttore|direttrice|responsabile|teamleider|diretora?|kierownik|dyrektor)\b",
     "engineers": r"\b(?:engineers?|developer|\w*entwickler(?:in)?|\w*ingenieur(?:in|e)?|developpeur|developpeuse|ingenier[oa]|desarrollador(?:a)?|ingegnere|sviluppatore|sviluppatrice|\w*ontwikkelaar|engenheir[oa]|desenvolvedor(?:a)?|inzynier|programist(?:a|ka))\b",
 }
 
 # Only whole-title equivalents. Do not drop levels, departments or geography.
 TITLES = {
+    "data engineer": (
+        "dateningenieur",
+        "dateningenieurin",
+        "ingénieur de données",
+        "ingénieure de données",
+        "ingeniero de datos",
+        "ingeniera de datos",
+        "ingegnere dei dati",
+        "engenheiro de dados",
+        "engenheira de dados",
+        "inżynier danych",
+    ),
+    "sales manager": (
+        "vertriebsmanager",
+        "vertriebsmanagerin",
+        "gerente de ventas",
+        "gerente de vendas",
+        "verkoopmanager",
+        "kierownik sprzedaży",
+    ),
+    "sales representative": (
+        "représentant des ventes",
+        "représentante des ventes",
+        "representante de ventas",
+        "representante de vendas",
+        "rappresentante di vendita",
+    ),
+    "product manager": (
+        "produktmanager",
+        "produktmanagerin",
+        "productmanager",
+        "gerente de producto",
+        "gerente de produto",
+    ),
+    "marketing manager": (
+        "marketingmanager",
+        "marketingmanagerin",
+        "gerente de marketing",
+    ),
     "software engineer": (
         "softwareingenieur",
         "softwareingenieurin",

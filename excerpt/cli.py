@@ -10,6 +10,7 @@ from pathlib import Path
 
 from sqlalchemy import func, select
 
+from . import trials
 from .contracts import Settings
 from .pipeline import Pipeline, fresh_proof, suppress
 from .schema import (
@@ -149,12 +150,26 @@ def main():
         sub.add_parser(cmd)
     for cmd in ("inspect", "suppress"):
         sub.add_parser(cmd).add_argument("person")
+    for cmd in ("trial-check", "trial-run"):
+        trial = sub.add_parser(cmd)
+        trial.add_argument("campaign")
+        trial.add_argument("plan", type=Path)
+    sub.add_parser("trial-report").add_argument("campaign")
+    export_trial = sub.add_parser("trial-export")
+    export_trial.add_argument("campaign")
+    export_trial.add_argument("output", type=Path)
     find = sub.add_parser("find")
     find.add_argument("query")
     find.add_argument("--limit", type=int, default=25)
     args = arg.parse_args()
     os.umask(0o077)
     cfg = Settings.read(args.config)
+    if args.cmd in ("trial-check", "trial-run"):
+        cfg = trials.bind_plan(cfg, args.campaign, args.plan)
+        if args.cmd == "trial-check":
+            emit({"domains": len(cfg.sources), "pairs": len(cfg.sources) // 2})
+            return 0
+        args.cmd = "run"
     if args.power:
         cfg.power = args.power
     url = os.environ.get("EXCERPT_DATABASE_URL")
@@ -183,7 +198,11 @@ def main():
             )
 
     with store.transaction(write=args.cmd == "suppress") as db:
-        if args.cmd == "metrics":
+        if args.cmd == "trial-report":
+            emit(trials.report(db, args.campaign))
+        elif args.cmd == "trial-export":
+            emit({"exported": trials.export_ledger(db, args.campaign, args.output)})
+        elif args.cmd == "metrics":
             for row in metrics(db):
                 emit(row)
         elif args.cmd == "company-contacts":

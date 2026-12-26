@@ -59,10 +59,10 @@ def visible(page):
     return doc
 
 
-def linked_roles(page, org, url):
+def linked_roles(page, org, url, *, labels=None):
     """Only accept an unambiguous link inside the same card or name heading."""
     doc = visible(page)
-    rows = extract(page, org["name"])
+    rows = labels if labels is not None else extract(page, org["name"])
     anchors = defaultdict(set)
     for a in doc.xpath("//a[@href]"):
         parts = [clean(x) for x in a.itertext() if x.strip()]
@@ -100,7 +100,7 @@ def linked_roles(page, org, url):
             yield row, link
 
 
-def agrees(page, row):
+def agreement(page, row):
     doc = visible(page)
     headings = doc.xpath("//h1")
     if len(headings) != 1:
@@ -109,6 +109,9 @@ def agrees(page, row):
     if identity(name) != identity(row["name"]):
         return False
     h = headings[0]
+    prior = h.xpath("preceding::*[self::h2 or self::h3][1]")
+    if (h.tail or "").strip() or (prior and HISTORY.search(prior[0].text_content())):
+        return False
     title = h.getnext()
     wrapper = h.getparent()
     if (
@@ -129,6 +132,8 @@ def agrees(page, row):
             )
         )
     ):
+        if (wrapper.tail or "").strip():
+            return False
         title = wrapper.getnext()
     if title is None or title.tag not in (
         "p",
@@ -141,17 +146,38 @@ def agrees(page, row):
     ):
         return False
     value = clean(title.text_content())
-    if len(title) and title[0].tag == "br" and title.text:
+    if title.xpath(".//br"):
+        # Never drop a second line that could qualify tenure or business scope.
+        if (
+            len(title) != 1
+            or title[0].tag != "br"
+            or not title.text
+            or not re.fullmatch(
+                r"Born in (?:19|20)[0-9]{2}", clean(title[0].tail or "")
+            )
+        ):
+            return False
         value = clean(title.text)
     value = TITLE_PREFIX.sub("", value)
-    return bool(
+    if not (
         role_ok(row["title"])
         and not HISTORY.search(row["title"])
         and role_ok(value)
         and not NEGATIVE.search(value)
         and not HISTORY.search(value)
         and title_key(row["title"]) == title_key(value)
-    )
+    ):
+        return False
+    left, right = identity(row["title"]), identity(value)
+    if left == right:
+        return "literal"
+    if any(key.strip(" .") in TRANSLATIONS for key in (left, right)):
+        return "translated"
+    return "alias"
+
+
+def agrees(page, row):
+    return bool(agreement(page, row))
 
 
 def bio_reference(page, role, org, link):
@@ -274,7 +300,10 @@ class Staff:
         self.records = []
         self.references = {}
         self.outcomes = Counter()
-        roles = list(linked_roles(page, org, url))
+        self.methods = {}
+        labels = extract(page, org["name"])
+        self.outcomes["labels"] = len(labels)
+        roles = list(linked_roles(page, org, url, labels=labels))
         self.digest = roster_digest(roles)
         self.outcomes["linked"] = len(roles)
         offset = cycle * budget % max(len(roles), 1)
@@ -290,9 +319,11 @@ class Staff:
             role, link = by_id[pid]
             self.deferred.pop(pid)
             try:
+                self.outcomes["checked"] += 1
                 bio = site.read(link)
                 consistent, reference = bio_reference(bio, role, org, link)
-                if not consistent or not agrees(bio, role):
+                method = consistent and agreement(bio, role)
+                if not method:
                     self.outcomes["disagreement"] += 1
                     self.pending[pid] = "disagreement"
                     continue
@@ -307,6 +338,7 @@ class Staff:
                 self.pending[pid] = "unavailable"
                 break
             stamp = datetime.now(UTC).isoformat()
+            self.methods[pid] = method
             self.pending.pop(pid)
             if reference:
                 self.references[pid] = reference

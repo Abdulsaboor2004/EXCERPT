@@ -135,9 +135,51 @@ class Trial(Host):
     team_found: bool | None = None
     candidate_labels: int | None = Field(default=None, ge=0, le=1000000)
     accepted_ids: list[str]
+    sector: str | None = Field(default=None, pattern=r"^[a-z0-9_-]{1,48}$")
+    interrupted: bool = False
+    linked: int | None = Field(default=None, ge=0)
+    checked: int | None = Field(default=None, ge=0)
+    corroborated: int | None = Field(default=None, ge=0)
+    disagreements: int | None = Field(default=None, ge=0)
+    denied: int | None = Field(default=None, ge=0)
+    unavailable: int | None = Field(default=None, ge=0)
+    literal_ids: list[str] | None = None
+    translated_ids: list[str] | None = None
+    campaign: str | None = Field(default=None, pattern=r"^[a-z0-9_-]{1,48}$")
 
     @model_validator(mode="after")
     def valid_ids(self):
+        if self.translated_ids is not None and (
+            not set(self.translated_ids) <= set(self.accepted_ids)
+            or set(self.translated_ids) & set(self.literal_ids or [])
+        ):
+            raise ValueError("Invalid translation classification")
+        stages = (self.candidate_labels, self.linked, self.checked, self.corroborated)
+        known = [v for v in stages if v is not None]
+        if known != sorted(known, reverse=True):
+            raise ValueError("Verification counts cannot increase between stages")
+        outcomes = (
+            self.corroborated,
+            self.disagreements,
+            self.denied,
+            self.unavailable,
+        )
+        if (
+            self.checked is not None
+            and None not in outcomes
+            and sum(outcomes) != self.checked
+        ):
+            raise ValueError("Each biography check needs one outcome")
+        if self.interrupted and not self.failed:
+            raise ValueError("Interrupted attempt must be marked failed")
+        if self.literal_ids is not None and not set(self.literal_ids) <= set(
+            self.accepted_ids
+        ):
+            raise ValueError("Literal matches must be accepted")
+        if self.corroborated is not None and self.corroborated < len(
+            set(self.accepted_ids)
+        ):
+            raise ValueError("Acceptance requires corroboration")
         if self.team_found and self.employer_match is False:
             raise ValueError("Team requires an employer match")
         if self.failed and self.accepted_ids:
@@ -162,9 +204,34 @@ def _rates(rows):
             return None
         return len({r.domain for r in rows if getattr(r, field)})
 
+    def total(field):
+        values = [getattr(r, field) for r in rows]
+        return sum(values) if values and None not in values else None
+
+    literal = {key for r in rows for key in (r.literal_ids or [])}
+    baseline = set()
+    for r in rows:
+        baseline.update(set(r.accepted_ids) - set(r.translated_ids or []))
+    has_translation_data = bool(rows) and all(
+        r.translated_ids is not None for r in rows
+    )
+    comparable = bool(rows) and all(r.literal_ids is not None for r in rows)
+    interrupted = sum(row.interrupted for row in rows)
     cost = fsum(r.api_usd for r in rows)
     return {
         "attempts": len(rows),
+        "interrupted": interrupted,
+        "linked_observations": total("linked"),
+        "biography_attempts": total("checked"),
+        "corroborated_observations": total("corroborated"),
+        "biography_disagreements": total("disagreements"),
+        "biography_denied": total("denied"),
+        "biography_unavailable": total("unavailable"),
+        "additional_with_translations": len(ids - baseline)
+        if has_translation_data
+        else None,
+        "literal_accepted": len(literal) if comparable else None,
+        "additional_with_equivalents": len(ids - literal) if comparable else None,
         "api_usd": round(cost, 8),
         "api_usd_per_accepted": round(cost / len(ids), 8) if ids else None,
         "matched_domains": observed_hosts("employer_match"),
@@ -177,12 +244,16 @@ def _rates(rows):
         "seconds": seconds,
         "accepted": len(ids),
         "per_100_domains": round(len(ids) * 100 / len(domains), 4) if domains else None,
-        "per_worker_hour": round(len(ids) * 3600 / seconds, 4) if seconds else None,
+        "per_worker_hour": round(len(ids) * 3600 / seconds, 4)
+        if seconds and not interrupted
+        else None,
     }
 
 
 def compare_trials(records):
     rows = [Trial.model_validate(row) for row in records]
+    if len({row.campaign for row in rows}) > 1:
+        raise ValueError("Compare one campaign at a time")
     attempts = {row.attempt_id for row in rows if row.attempt_id is not None}
     if attempts and len(attempts) != len(rows):
         raise ValueError("Provide one unique attempt ID per row or omit all IDs")
@@ -201,14 +272,18 @@ def compare_trials(records):
         cohort = exclusive[source]
         by_region = defaultdict(list)
         by_domain = defaultdict(set)
+        strata = defaultdict(list)
         for row in cohort:
             by_region[row.region].append(row)
+            if row.sector:
+                strata[row.region + "/" + row.sector].append(row)
             by_domain[row.domain].update(row.accepted_ids)
         top = min(
             by_domain, key=lambda host: (-len(by_domain[host]), host), default=None
         )
         sources[source] = {
             "all": _rates(cohort),
+            "strata": {k: _rates(v) for k, v in sorted(strata.items())},
             "regions": {k: _rates(v) for k, v in sorted(by_region.items())},
             "without_top": _rates([r for r in cohort if r.domain != top]),
         }

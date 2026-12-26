@@ -14,7 +14,7 @@ from urllib.parse import urljoin, urlsplit
 from lxml import etree, html
 
 from .discovery import DAY, encoded, host, save
-from .languages import HEADINGS, HISTORICAL, INACTIVE, ROLE_PREFIX
+from .languages import HEADINGS, HISTORICAL, INACTIVE, ROLE_PREFIX, TRANSLATIONS
 
 ROLE = re.compile(
     "^" + ROLE_PREFIX + "|"
@@ -63,6 +63,7 @@ def name_ok(name):
         2 <= len(words) <= 6
         and len(name) <= 90
         and not NON_NAME.search(name)
+        and identity(name) not in TRANSLATIONS
         and not ROLE.match(name)
         and not NEGATIVE.search(name)
         and all(
@@ -76,7 +77,7 @@ def name_ok(name):
 def role_ok(role):
     return (
         len(role) <= 100
-        and ROLE.match(role)
+        and (ROLE.match(role) or identity(role) in TRANSLATIONS)
         and not NEGATIVE.search(role)
         and not re.search(
             r"(?:[!?;@]|\. |\b(?:is|has|joined|since|at|of the board)\b)",

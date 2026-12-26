@@ -10,20 +10,21 @@ The first milestone is reliable, low-cost unattended collection. The long-term t
 - `selection.py` ranks recorded hosts. `qualify.py` matches employers and tries navigation, then `sitemaps.py`. `navigation.py` and `sources.py` own network policy. `scoring.py` ranks review candidates.
 - `languages.py` and `leadership.py` extract names and roles. `staff.py` checks linked biographies. `resolution.py` resolves identities. `backlog.py` schedules rechecks. `worker.py` persists the evidence.
 - [Pilot results](rollout.md#ranked-selection-and-sitemaps) include 24 directory checks and a separate French and German test. Five sitemap attempts supplied no extra rosters. Five same-employer roles were corroborated in the separate test. The original 24-hour run used older code. Do not mix those samples or restart the run.
-- With requirements-directory.txt installed, the last test baseline was 229 tests each on SQLite and PostgreSQL. Use SQLite for local development. PostgreSQL tests need an isolated test instance.
+- With requirements-directory.txt installed, the last test baseline was 289 tests each on SQLite and PostgreSQL. Use SQLite for local development. PostgreSQL tests need an isolated test instance.
 - Sitemap diagnostics and legacy-row handling are implemented. See [status fields](rollout.md#sitemap-status). The [source review](source-review.md) reports 10,820 ROR website hosts absent from the partial OSM sample. These are offline counts. Never interpret the difference as verified leads.
 - The [directory pilot](source-review.md#ror-and-overture-pilot) produced 10,456 ROR candidates and 385 Berlin and 62 Boston-area Overture candidates. The offline plan worked in each directory. No professional yields have been measured from these samples.
 - `directory.py` builds isolated snapshots. `overture.py` projects Places fields from a single shard. `coverage.py` compares snapshots and summarizes private trial ledgers. Keep accepted identities separate from directory candidates.
 - [Matched offline plans](source-review.md#matched-offline-plans) balance reviewed metro and sector groups. Shared hosts are removed using full snapshot membership. The ledger rejects replayed attempt IDs when supplied. The sampler has only been tested with synthetic labels.
+- [Trial logging and comparison](trials.md) are implemented in `trials.py`, `worker.py`, `coverage.py` and the CLI. Trial tags are optional. Matched plans need existing reviewed staff mappings. Candidate labels, linked roles, checked biographies, corroborated observations and accepted people have separate counts. Whole-title matching covers 72 localized labels across ten role families.
 
-## Next task — trial logging
+## Next task — measure qualification losses
 
-Connect trial logging to the existing approval and identity resolution paths using synthetic attempts. Begin with a test for crash recovery after an attempted domain is recorded. Use an idempotent write and a stable attempt ID. Retries accumulate time and cost while keeping unique accepted IDs separate from candidate labels. Export to the [trial ledger](source-review.md#trial-ledger). Do not add live benchmark dependencies to offline analysis. ROR company type cannot establish sector. Confirm metro and sector mappings before a real paired trial.
+Add a separate offline report for planned domains that never reach the reviewed staff stage. Start with synthetic missing, failed, denied and cooldown cases. Keep discovery, qualification and verification denominators distinct. Detect plan changes and gaps between planned and completed strata before recommending a source. Continue to isolate active databases and live benchmarks. A real paired trial needs independently reviewed metro and sector labels, approved roster URLs and matching budgets. The existing samples have no measured real professional yield.
 
 ## Later work, in order
 
-3. Extend conservative, exact bilingual job-title mappings from observed examples. Require negative tests for different seniority, business units, historical appointments and ambiguous names.
-4. Use `excerpt.compare` on a reviewed sample of public JavaScript-dependent pages. Only add a self-hosted renderer if it produces incremental evidence at acceptable CPU and memory cost.
-5. Design fair scheduling from measured accepted profiles, freshness and cost. Reserve a share for new sources. Defer model-based parsing until it beats a held-out deterministic baseline.
+1. Review multilingual matches against a separate held-out sample. Keep negative tests for different seniority, business units, historical appointments and ambiguous names.
+2. Use `excerpt.compare` on a reviewed sample of public JavaScript-dependent pages. Only add a self-hosted renderer if it produces incremental evidence at acceptable CPU and memory cost.
+3. Design fair scheduling from measured accepted profiles, freshness and cost. Reserve a share for new sources. Defer model-based parsing until it beats a held-out deterministic baseline.
 
 For a small model, request a single test and the smallest fix per turn. Inspect the diff after every turn. If a tool cannot run, record that limitation instead of assuming a pass.

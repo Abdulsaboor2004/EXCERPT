@@ -102,6 +102,10 @@ The [design notes](docs/design.md) and [ingestion contract](docs/contract.md) re
 
 No specific academic paper, external model weights or training dataset is documented as the basis of the current extraction or scoring rules. Record authors, title, version, DOI or stable URL and the contribution when research is adopted.
 
+## Employment comparison
+
+The [employment trial](docs/trials.md) uses the existing credited SQLAlchemy, Pydantic, lxml and Python projects. The [European Commission ESCO sales manager entry](https://esco.ec.europa.eu/en/classification/occupation?uri=http%3A%2F%2Fdata.europa.eu%2Fesco%2Foccupation%2Fa7594892-ff23-4e2a-aedf-2f967ebca15c) was consulted for occupational terminology. The title pairs are hand-written EXCERPT rules and have no official certification. Tests use synthetic rosters and biographies. The organization-only replay uses the ROR and Overture releases credited above.
+
 ## Updating these credits
 
 When adding a source, record its publisher, original URL, access date, terms, purpose, changes and downstream attribution. Keep person-specific URLs in the private evidence ledger. When changing dependencies, refresh the notices from the exact installed distributions and review platform-specific binaries and image contents before shipping. A new deployment can have a different dependency inventory.

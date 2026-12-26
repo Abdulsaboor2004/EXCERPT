@@ -92,6 +92,8 @@ This pilot covers selected technology sectors, English labels and up to 200 matc
 
 [Import ROR and Overture Places](docs/source-review.md#reproduce-locally) with optional DuckDB, fsspec and ijson readers. Each source gets a separate SQLite directory. Compare website coverage with `python -m excerpt.coverage --snapshots ROR_ROOT OVERTURE_ROOT`. See the [Berlin and Boston results](docs/source-review.md#ror-and-overture-pilot), [offline trial metrics](docs/source-review.md#trial-ledger), [OSM comparison](docs/source-review.md#offline-coverage-audit) and [sitemap diagnostics](docs/rollout.md#sitemap-status).
 
+[Compare employment verification](docs/trials.md) with `trial-check`, `trial-run`, `trial-report` and `trial-export`. The staff worker records opted-in attempts automatically and compares literal and translated titles on the same pages. Only aggregate results belong in public reports.
+
 Preview the ranked queue offline with `python -m excerpt.qualify --limit 10 plan`. [Selection, sitemap discovery and bilingual verification](docs/rollout.md#ranked-selection-and-sitemaps) describe the limits and measurements. For local coding agents, see [project guidance](AGENTS.md) and the [next development task](docs/next.md).
 
 Directory qualification accepts up to two HTTPS redirects within the recorded domain and its exact www alias. The staff worker still requires direct links. Review the [ranking rules and pilot results](docs/rollout.md#multilingual-discovery) before selecting rosters. Run `excerpt --config examples/roles.toml status` to inspect pending biography checks. The queue persists across restarts and shares the existing per-employer request budget.

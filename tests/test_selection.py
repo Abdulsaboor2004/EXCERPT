@@ -390,3 +390,51 @@ def test_status_handles_legacy_rows(tmp_path, monkeypatch, capsys):
     assert data["sitemap_reads"] == 2 and data["sitemap_parsed"] == 1
     assert data["sitemap_teams"] == 2
     assert "example" not in text and "Anne" not in text
+
+
+@pytest.mark.parametrize(
+    ("title", "english"),
+    [
+        ("Dateningenieurin", "Data Engineer"),
+        ("Ingénieure de données", "Data Engineer"),
+        ("Ingeniero de datos", "Data Engineer"),
+        ("Ingegnere dei dati", "Data Engineer"),
+        ("Engenheira de dados", "Data Engineer"),
+        ("Inżynier danych", "Data Engineer"),
+        ("Verkoopmanager", "Sales Manager"),
+        ("Gerente de ventas", "Sales Manager"),
+        ("Produktmanagerin", "Product Manager"),
+        ("Kierownik sprzedaży", "Sales Manager"),
+        ("Marketingmanagerin", "Marketing Manager"),
+        ("Representante de vendas", "Sales Representative"),
+    ],
+)
+def test_translated_linked_employment(title, english):
+    article = f'<article><h3><a href="/bio">Anna Smith</a></h3><p>{title}</p></article>'
+    ((role, _),) = linked_roles(article, ITEM, BASE + "team")
+    assert role["title"] == title
+    assert agrees(f"<h1>Anna Smith</h1><p>{english}</p>", role)
+    assert not agrees(f"<h1>Anna Smith</h1><p>{english} Enterprise</p>", role)
+    assert not agrees(f"<h1>Anna Smith</h1><p>Senior {english}</p>", role)
+    assert not agrees(
+        f"<h1>Anna Smith</h1><p>{english}<br>Corporate Division</p>", role
+    )
+    assert not agrees(f"<h2>Former staff</h2><h1>Anna Smith</h1><p>{english}</p>", role)
+    assert not agrees(f"<h1>Anna Smith</h1><p>{english}</p><h1>Anna Smith</h1>", role)
+    assert not list(
+        linked_roles(article + article.replace("/bio", "/other"), ITEM, BASE + "team")
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "<h1>Jane Doe</h1>Former<p>Sales Manager</p>",
+        "<h1>Jane Doe</h1><p>Sales Manager<br>2018–2022</p>",
+        "<h1>Jane Doe</h1><p>Sales Director</p>",
+        "<h1>Jane Doe</h1><p>Sales Manager, EMEA</p>",
+        "<h2>Ehemalige</h2><h1>Jane Doe</h1><p>Sales Manager</p>",
+    ],
+)
+def test_translated_role_conflict(bad):
+    assert not agrees(bad, {"name": "Jane Doe", "title": "Gerente de ventas"})

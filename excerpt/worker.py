@@ -26,6 +26,7 @@ from .schema import (
 )
 from .sources import DRIVERS, Denied
 from .staff import Staff
+from .trials import finish_trial, start_trial
 
 BATCH = {"low": 20, "balanced": 100, "high": 400}
 LEASE = 300
@@ -145,7 +146,9 @@ class Worker:
             )
             if not job:
                 return None
-            job.token = uuid4().hex
+            token = uuid4().hex
+            start_trial(db, job, self.sources[job.id], now, token)
+            job.token = token
             job.due = now + (900 if self.sources[job.id].driver == "staff" else LEASE)
             return job
 
@@ -181,6 +184,8 @@ class Worker:
         return result
 
     def process(self, job, s):
+        started = time.monotonic()
+        accepted = {}
         try:
             if s.scope == "enrichment":
                 with self.store.transaction() as db:
@@ -269,6 +274,8 @@ class Worker:
                                         SourcePerson(source=s.id, person=parsed.person)
                                     )
                                 if s.driver == "staff":
+                                    if s.trial:
+                                        accepted[parsed.person] = driver.methods[local]
                                     db.add(
                                         StaffProof(
                                             source=s.id,
@@ -294,6 +301,14 @@ class Worker:
                     active.fingerprint = driver.fingerprint
                     active.due = now + LEASE
                     if len(rows) < size:
+                        if s.trial:
+                            finish_trial(
+                                db,
+                                job.token,
+                                time.monotonic() - started,
+                                driver,
+                                accepted,
+                            )
                         active.token = active.last_error = None
                         active.failures = active.progress = 0
                         active.last_ok = now
@@ -341,6 +356,8 @@ class Worker:
             with self.store.transaction() as db:
                 active = self.owned(db, job)
                 if active:
+                    if s.trial:
+                        finish_trial(db, job.token, time.monotonic() - started)
                     active.failures += 1
                     active.token = None
                     active.last_error = type(error).__name__
