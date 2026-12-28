@@ -477,3 +477,170 @@ def test_ambiguous_combination(label):
         "<h1>Anna Smith</h1><p>Project Manager</p>",
         {"name": "Anna Smith", "title": label},
     )
+
+
+def test_prioritizes_linked_rosters_and_limits_repeat_value(tmp_path):
+    db = qualify.connect(tmp_path)
+    now = int(time.time()) + 1
+    rows = [
+        (f"brand{i}.test", f"Brand{i}", "it", BASE, f"brand{i}.test") for i in range(11)
+    ]
+    refresh(db, "us/test", "US", rows)
+    for i, job in enumerate(qualify.candidates(db, 11, now)[:8]):
+        qualify.record(
+            db,
+            job,
+            {
+                "team": BASE,
+                "status": "team",
+                "roles": 200,
+                "qualified": True,
+                "categories": {},
+                "eligible_links": (0, 1, 200, 0, 0, 0, 0, 0)[i],
+            },
+            1,
+        )
+    jobs = qualify.candidates(db, 11, now + 8 * 86400)
+    assert [j["link_points"] for j in jobs[:2]] == [12, 12]
+    assert jobs[-1]["previous_points"] == -3 and jobs[-1]["link_points"] == 0
+    assert jobs[-1]["history_points"] < 20
+    assert len(qualify.candidates(db, 11, now)) == 3
+    assert all(
+        j["link_points"] == 0 for j in qualify.candidates(db, 11, now + 31 * 86400)
+    )
+    db.close()
+
+
+def test_history_does_not_transfer_to_other_region(tmp_path):
+    db = qualify.connect(tmp_path)
+    now = int(time.time()) + 1
+    rows = [("sample.test", "Sample", "it", BASE, "sample.test")]
+    refresh(db, "us/east", "US", rows)
+    job = qualify.candidates(db, 1, now)[0]
+    qualify.record(
+        db,
+        job,
+        {
+            "team": BASE,
+            "status": "team",
+            "roles": 3,
+            "qualified": True,
+            "categories": {},
+            "eligible_links": 1,
+        },
+        1,
+    )
+    refresh(db, "europe/berlin", "DE", rows)
+    assert not qualify.candidates(db, 1, now)
+    choice = qualify.candidates(db, 1, now + 8 * 86400)[0]
+    assert choice["country"] == "US"
+    db.execute("delete from observations where country='US'")
+    other = qualify.candidates(db, 1, now + 8 * 86400)[0]
+    assert other["previous_points"] == other["link_points"] == 0
+    db.close()
+
+
+def test_market_history_is_bounded_and_needs_enough_checks(tmp_path):
+    db = qualify.connect(tmp_path)
+    now = int(time.time()) + 1
+    for country in ("US", "DE", "FR"):
+        rows = [
+            (
+                f"brand{country}{i}.test".lower(),
+                f"Brand{country}{i}",
+                "it",
+                BASE,
+                f"brand{country}{i}.test".lower(),
+            )
+            for i in range(9)
+        ]
+        refresh(db, "test/" + country.lower(), country, rows)
+    for country, n in (("US", 8), ("DE", 8), ("FR", 7)):
+        for job in [
+            j for j in qualify.candidates(db, 30, now) if j["country"] == country
+        ][:n]:
+            hit = country == "US"
+            qualify.record(
+                db,
+                job,
+                {
+                    "team": BASE if hit else None,
+                    "status": "team" if hit else "no_roster",
+                    "roles": 1 if hit else 0,
+                    "qualified": True,
+                    "categories": {},
+                    "eligible_links": int(hit),
+                },
+                1,
+            )
+    jobs = {j["country"]: j for j in qualify.candidates(db, 30, now)}
+    assert (
+        0
+        <= jobs["DE"]["history_points"]
+        < jobs["FR"]["history_points"]
+        < jobs["US"]["history_points"]
+        <= 20
+    )
+    assert jobs["FR"]["history_points"] == 50 * 8 // (23 + 8)
+    db.close()
+
+
+def test_explicit_team_link_preferred_over_embedded_state(monkeypatch):
+    state = {
+        "props": {
+            "pageProps": {
+                "company": {"name": "Example"},
+                "teamMembers": [
+                    {"name": "Mira Levin", "jobTitle": "Software Engineer"}
+                ],
+            }
+        }
+    }
+    home = (
+        HOME
+        + '<h2>Our team</h2><script id="__NEXT_DATA__" type="application/json">'
+        + json.dumps(state)
+        + "</script>"
+    )
+    result, paths = run_site(
+        monkeypatch,
+        {
+            "/robots.txt": ROBOTS,
+            "/": home + '<a href="/team">Our team</a>',
+            "/team": TEAM,
+        },
+    )
+    assert paths == ["/robots.txt", "/", "/team"]
+    assert result["team"] == BASE + "team" and result["embedded_roles"] == 0
+    result, paths = run_site(monkeypatch, {"/robots.txt": ROBOTS, "/": home})
+    assert result["embedded_roles"] == 1 and result["eligible_links"] == 0
+
+
+def test_team_review_order_and_unknown_link_counts(tmp_path, capsys):
+    db = qualify.connect(tmp_path)
+    rows = [(f"org{i}.test", f"Org{i}", "it", BASE, f"org{i}.test") for i in range(3)]
+    refresh(db, "us/test", "US", rows)
+    for item, count, score in zip(
+        qualify.candidates(db, 3, int(time.time())), (0, None, 2), (96, 75, 40)
+    ):
+        details = {
+            "status": "team",
+            "qualified": True,
+            "categories": {},
+            "roles": 3,
+            "team": BASE,
+            "score": score,
+        }
+        if count is not None:
+            details["eligible_links"] = count
+        qualify.record(db, item, details, 1)
+    stats = qualify.summary(db)
+    assert stats["eligible_links"] == 2 and stats["teams_with_links"] == 1
+    assert stats["teams_without_links"] == stats["teams_unknown_links"] == 1
+    db.close()
+    with patch("sys.argv", ["qualify", "--root", str(tmp_path), "teams"]):
+        qualify.main()
+    assert [
+        json.loads(line)["details"].get("eligible_links")
+        for line in capsys.readouterr().out.splitlines()
+    ] == [2, None, 0]

@@ -73,7 +73,7 @@ The qualification worker allows two page redirects in total across one company c
 
 Navigation and title rules cover English, German, French, Spanish, Italian, Dutch, Portuguese and Polish. They preserve published titles, recognize some role-first layouts and skip marked first-name-only fields. These are hand-written patterns with uneven coverage. Links in primary navigation and explicit team paths take priority over about pages. Common recruitment and client paths are excluded.
 
-`python -m excerpt.qualify teams` ranks recent pages by `details.score` and shows the components in `details.factors`. A match needs at least one name and title. The score adds 20 for the employer match, six per distinct name up to 30, 15 for a team heading, ten for a team path, ten for structured evidence and five per represented role group up to 15. It ranks pages for review. It cannot establish employment or individual lead quality. Older results sort as zero until refreshed.
+`python -m excerpt.qualify teams` lists recent pages with eligible biography links first, then pages with unknown link coverage, then pages with a measured zero. Within a group it orders by `details.score` and shows the components in `details.factors`. A match needs at least one name and title. The score adds 20 for the employer match, six per distinct name up to 30, 15 for a team heading, ten for a team path, ten for structured evidence and five per represented role group up to 15. It ranks pages for review. It cannot establish employment or individual lead quality. Older results sort as zero until refreshed.
 
 ### Separate pilot on 25 December 2026
 
@@ -102,7 +102,9 @@ On this pilot machine SQLite stored one million synthetic profiles with one empl
 
 Run `python -m excerpt.qualify --limit 10 plan` for private JSON Lines showing the next candidates and score components without HTTP requests. Use the same options with `run` to collect. The plan is a preview, so another worker or directory update can change the order. Keep one scheduler per directory.
 
-The selector interleaves regions, keeps one job per domain and preserves the seven-day cooldown. Sector fit contributes 5, 15 or 25 points. A distinctive normalized company name matching a host label adds 25, partial matches add 12 and a non-distinctive name loses 25. A prior roster on the same domain and employer within 30 days adds 15. After eight checked domains in a sector, recent roster hits contribute up to 20 points using the integer part of 50 × hits / (checks + 8). The local ledger has only the latest check per domain. Selection priority estimates where to spend requests. The separate team page score measures candidate evidence after fetching.
+The selector interleaves regions, keeps one job per domain and preserves the seven-day cooldown. Sector fit contributes 5, 15 or 25 points. A distinctive normalized company name matching a host label adds 25, partial matches add 12 and a non-distinctive name loses 25. Prior results must match domain, country, region and employer name. A roster within 30 days earns 15 points if link coverage is unknown, and an additional 12 if at least one biography link was eligible. A known linkless roster receives −3 instead. A large roster cannot gain extra points through volume.
+
+After eight checked domains in a sector, recent hits contribute up to 20 points using the integer part of 50 × weighted hits / (checks + 8). A roster with zero eligible links counts as a quarter hit. Other rosters, including older records without link measurements, count as one. A country and sector with at least eight observations gets the integer average of its own score and the sector score. These weights are starting assumptions. The local ledger has only the latest check per domain. Selection priority estimates where to spend requests. The separate team page score measures candidate evidence after fetching.
 
 If an employer homepage matches and navigation finds no roster, EXCERPT checks the host's robots declarations for a same-host HTTPS XML sitemap. It allows one map and at most one child, then one unvisited team URL. The same DNS, robots, redirect and pacing rules apply. Maps are limited to 2,000,000 bytes and 10,000 entries. The XML reader blocks DTDs, entities declared in a DTD and external resources. Compressed maps, undeclared paths, ambiguous locations and other hosts are skipped. `sitemap_reads` counts attempted map reads including failures. `sitemap_teams` counts rosters reached by that route. Direct staff sources still require reviewed URLs.
 
@@ -133,7 +135,7 @@ In a separate test of ten selected employer rosters, [RIT Services](https://rit.
 | `transport_failure`, `parse_error` | Request failed or content processing failed |
 | `empty_candidate`, `roster_found` | Candidate returned zero or at least one eligible role |
 
-Overall status remains separate. The diagnostics do not add requests or store page contents. The running baseline predates these counters.
+Overall status remains separate. The diagnostics do not add requests or store page contents. The first baseline predates these counters.
 
 ## 24-hour benchmark
 
@@ -146,6 +148,50 @@ python -m excerpt.benchmark status
 Run one benchmark at a time. Use a fresh `--name` for a later run. Each benchmark fixes a queue of up to 288 previously eligible hosts at startup. It schedules one qualification every five minutes and records status, latency, candidate counts and timing in a private JSON file. The default is `data/osm/benchmark.json`. Status reports median and p95 latency, hours covered, missed slots, successful team discoveries and candidate roles. This measures sustained low-power discovery. It does not measure maximum throughput, unique accepted professionals or end-to-end verification. The test makes no paid API calls. Local electricity, storage and bandwidth are excluded.
 
 Keep the host awake, connected and signed in. A suspended machine can miss samples. A stopped process leaves partial evidence. An outdated heartbeat is reported as stale. On the pilot Linux host, the transient user service can be inspected with `systemctl --user status excerpt-qualification-24h` and stopped with `systemctl --user stop excerpt-qualification-24h`. Running the CLI directly does not create a service.
+
+### Separate 24-hour run on 28–29 December 2026
+
+The first run completed 288 checks across 24 hours with 59 employer matches, five rosters, 34 candidate labels, no missed slots and no paid requests. Its benchmark file has no link counts. The second run uses a frozen copy of [47ac41d](https://github.com/Abdulsaboor2004/EXCERPT/commit/47ac41dbc5b3595773322554fc704e2a73a227fc) and a separate directory. Its 288 distinct hosts exclude 715 previously reserved or checked domains. The queue contains 158 US, 66 German, 22 Luxembourg, 21 Maltese and 21 UK hosts. It runs from 28 December 14:39:03 UTC to 29 December 14:39:03 UTC. This is a different sample, so a change in counts alone cannot isolate the effect of code changes.
+
+Read-only status on the pilot host is available with the following commands.
+
+```sh
+systemctl --user is-active excerpt-benchmark-phase7
+.venv/bin/python -m excerpt.benchmark status --root data/phase7
+```
+
+The frozen run predates the selection and layout changes below. Its private qualification ledger has link counts for rosters, but its benchmark JSON omits them. Read a copy of the ledger after completion for those counts. Future runs store aggregate link counts in the benchmark file too. `teams_unknown_links` records unmeasured rosters separately. When only unmeasured rosters exist, `eligible_links` is null. In mixed runs the total covers measured rosters only.
+
+## Selection and extraction checks on 28 December
+
+An offline replay of the first directory changed 134 positions in a 288-host plan, with 274 hosts common to both selectors. No link counts were available in that snapshot, so this comparison measures ordering only. It does not estimate additional verified employment.
+
+A separate live check used six German and six US sites outside the reserved sample. The selection used exact or partial brand matches before the country adjustment was added. It included six engineering and six insurance offices. Four sites matched, three of those yielded no roster and [INCYDE](https://incyde.com/about-us/) yielded two candidate labels and zero eligible biography links. On the same four extraction inputs the old and new parsers found identical pairs. No biography checks ran. The remaining eight results comprised two timeouts, two HTTP 403 responses, a challenge, an unconfirmed employer, a size limit and an I/O error. Total worker time was 101.438 seconds and API cost was zero. This small pilot preceded final defensive checks for historical and partially marked cards.
+
+### Supported layouts
+
+The parser accepts an explicit team member card with a unique name and role, including split text and role-first markup. A generic biography link must be the only link inside its own unambiguous card and pass the same-host URL rules. Historical or conflicting fields prevent pairing. Static parsing never executes JavaScript.
+
+Qualification and offline comparison also read a single inline `__NEXT_DATA__` JSON script up to 256 KiB with matching `props.pageProps.company.name` and at most 200 `teamMembers`. The member fields are `name` and `jobTitle`. These field names describe one supported publisher layout. They are not a Next.js standard. Embedded-only labels are recorded in `embedded_roles` and cannot initiate biography checks or corroborate executives. A matching visible card supersedes the embedded label.
+
+### Local renderer experiment
+
+The [Firecrawl Playwright service](https://github.com/firecrawl/firecrawl/tree/7666c1f9ae8720a6bba271e0f60b6a217f8a5210/apps/playwright-service-ts) ran locally as a standalone component. The full Compose stack was not installed. The experiment used a loopback-only test copy, one page at a time and trusted synthetic fixtures. The browser request handler supplied fixture HTML locally after target checks and rejected all other requests. A local harness paired the known fixture URL with the successful HTML response for `excerpt.compare`. No live employer content went to a renderer.
+
+Each pass used the same six pages five times. The table shows counts per example, independent of repeats. The nested example uses the synthetic card in [test_layouts.py](../tests/test_layouts.py). The two dynamic cases inserted that card synchronously into an empty main element. One included the matching embedded roster before insertion.
+
+| Fixture | Static labels | Rendered labels | Static eligible links | Rendered eligible links |
+|---|---:|---:|---:|---:|
+| Simple heading and role | 1 | 1 | 0 | 0 |
+| Nested card | 1 | 1 | 1 | 1 |
+| Embedded roster with dynamic card | 1 | 1 | 0 | 1 |
+| JavaScript-only card | 0 | 1 | 0 | 1 |
+| Conflicting names | 0 | 0 | 0 | 0 |
+| Empty page | 0 | 0 | 0 | 0 |
+
+Across two 30-request passes the static extraction medians were 0.509 and 0.538 ms. Local request, rendering and extraction medians were 79.17 and 97.73 ms. The second pass had a 121.1 ms p95 and a sampled peak of 537 MiB summed RSS for the service and its descendants. Shared memory can be counted multiple times. These timings exclude browser startup and publisher network latency. They describe fixture processing on one host. Neither confirmed employment nor real-world incremental yield was measured. The local service was stopped after the test.
+
+The offline comparator reports `overlap_links`, `static_only_links` and `firecrawl_only_links` for normalized name, title and exact biography URL tuples. A changed URL can move a tuple between sets without adding a person. Keep rendering opt-in and require independent biography evidence before counting employment.
 
 ## Optional services
 

@@ -56,14 +56,27 @@ def affinity(name, domain):
 
 
 def candidates(db, limit, now):
-    """Use a rolling sector prior and interleave regions. Retain one job per host."""
+    """Blend sector and local results and interleave regions. Retain one job per host."""
     db.create_function("affinity", 2, affinity, deterministic=True)
     rows = db.execute(
         """
-        WITH outcomes AS (
-          SELECT c.sector, count(*) AS checks, count(q.team) AS hits
-          FROM qualification q JOIN candidates c USING(domain,country,region,name)
-          WHERE q.checked BETWEEN :month AND :now GROUP BY c.sector
+        WITH recent AS (
+          SELECT q.domain,q.country,q.region,q.name,
+            CASE WHEN q.team IS NULL THEN 0
+                 WHEN json_valid(q.details) AND json_extract(q.details,'$.eligible_links')=0 THEN 1
+                 ELSE 4 END AS units,
+            CASE WHEN q.team IS NOT NULL AND json_valid(q.details)
+                      AND json_extract(q.details,'$.eligible_links')>0 THEN 12 ELSE 0 END AS link_points
+          FROM qualification q WHERE q.checked BETWEEN :month AND :now
+        ), observed AS (
+          SELECT c.sector,c.country,r.units
+          FROM recent r JOIN candidates c USING(domain,country,region,name)
+        ), outcomes AS (
+          SELECT sector,min(20,50*sum(units)/(4*(count(*)+8))) AS points
+          FROM observed GROUP BY sector HAVING count(*)>=8
+        ), markets AS (
+          SELECT sector,country,min(20,50*sum(units)/(4*(count(*)+8))) AS points
+          FROM observed GROUP BY sector,country HAVING count(*)>=8
         ), eligible AS (
           SELECT c.*,o.hostname,
             CASE WHEN c.sector IN ('software','it','engineer') THEN 25
@@ -71,15 +84,17 @@ def candidates(db, limit, now):
                     'management_consultancy','architect','accountant') THEN 15
                  ELSE 5 END AS sector_points,
             affinity(c.name,c.domain) AS brand_points,
-            CASE WHEN h.checks >= 8 THEN min(20, 50*h.hits/(h.checks+8)) ELSE 0 END AS history_points,
-            CASE WHEN q.team IS NOT NULL AND q.checked >= :month AND q.name=c.name
-                 THEN 15 ELSE 0 END AS previous_points
+            coalesce((h.points+m.points)/2,h.points,0) AS history_points,
+            CASE r.units WHEN 4 THEN 15 WHEN 1 THEN -3 ELSE 0 END AS previous_points,
+            coalesce(r.link_points,0) AS link_points
           FROM candidates c JOIN origins o USING(domain,region)
+          LEFT JOIN recent r USING(domain,country,region,name)
           LEFT JOIN qualification q ON c.domain=q.domain
           LEFT JOIN outcomes h ON c.sector=h.sector
+          LEFT JOIN markets m ON c.sector=m.sector AND c.country=m.country
           WHERE q.checked IS NULL OR q.checked <= :week
         ), scored AS (
-          SELECT *,sector_points+brand_points+history_points+previous_points AS priority FROM eligible
+          SELECT *,sector_points+brand_points+history_points+previous_points+link_points AS priority FROM eligible
         ), unique_hosts AS (
           SELECT *,row_number() OVER(PARTITION BY domain ORDER BY priority DESC,region) AS first_host
           FROM scored

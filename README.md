@@ -96,6 +96,8 @@ This pilot covers selected technology sectors, English labels and up to 200 matc
 
 [Compare employment verification](docs/trials.md) with `trial-check`, `trial-run`, `trial-report` and `trial-export`. The staff worker records opted-in attempts automatically and compares literal and translated titles on the same pages. Only aggregate results belong in public reports.
 
+The [selection and extraction checks](docs/rollout.md#selection-and-extraction-checks-on-28-december) cover nested cards, embedded team labels and a local rendering experiment. Use `python -m excerpt.compare` with saved Firecrawl v2 HTML to measure added role labels and eligible biography links separately. No browser is required for the default pipeline.
+
 Preview the ranked queue offline with `python -m excerpt.qualify --limit 10 plan`. [Selection, sitemap discovery and bilingual verification](docs/rollout.md#ranked-selection-and-sitemaps) describe the limits and measurements. For local coding agents, see [project guidance](AGENTS.md) and the [next development task](docs/next.md).
 
 Directory qualification accepts up to two HTTPS redirects within the recorded domain and its exact www alias. The staff worker still requires direct links. Review the [ranking rules and pilot results](docs/rollout.md#multilingual-discovery) before selecting rosters. Run `excerpt --config examples/roles.toml status` to inspect pending biography checks. The queue persists across restarts and shares the existing per-employer request budget.

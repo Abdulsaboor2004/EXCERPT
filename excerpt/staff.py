@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from hashlib import sha256
 from http.client import HTTPException
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import unquote, urlsplit
 
 from lxml import etree, html
 
@@ -15,13 +15,17 @@ from .languages import PROFILE_PREFIX, TITLE_PREFIX, translation
 from .leadership import (
     HISTORY,
     NEGATIVE,
+    PROFILE_LABELS,
     clean,
     extract,
     identity,
+    labeled_card,
+    marked,
     name_ok,
     role_ok,
     target,
 )
+from .navigation import destination
 from .sources import Denied, PublicSite, StructuredData
 
 EXECUTIVE = re.compile(
@@ -63,26 +67,38 @@ def linked_roles(page, org, url, *, labels=None):
     """Only accept an unambiguous link inside the same card or name heading."""
     doc = visible(page)
     rows = labels if labels is not None else extract(page, org["name"])
+    labeled = {
+        (identity(r["name"]), identity(r["title"]))
+        for r in rows
+        if r.get("method") == "labeled_card"
+    }
     anchors = defaultdict(set)
     for a in doc.xpath("//a[@href]"):
         parts = [clean(x) for x in a.itertext() if x.strip()]
         label = PROFILE_PREFIX.sub("", " ".join(parts))
-        if name_ok(label):
+        if labeled and identity(" ".join(parts)) in PROFILE_LABELS:
+            owner = next((p for p in a.iterancestors() if marked(p)), None)
+            if owner is None or len(owner.xpath(".//a[@href]")) != 1:
+                continue
+            pair = labeled_card(owner)
+            if not pair or (identity(pair[0]), identity(pair[1])) not in labeled:
+                continue
+            parts = [pair[0]]
+        elif name_ok(label):
             parts = [label]
         if not parts or not name_ok(parts[0]):
             continue
         try:
-            link = target(urljoin(url, a.get("href")), org["domain"])
-            dest = urlsplit(link)
+            link = target(
+                destination(url, a.get("href"), {urlsplit(url).netloc}), org["domain"]
+            )
             if (
-                dest.netloc != urlsplit(url).netloc
-                or link.rstrip("/") == url.rstrip("/")
-                or not re.fullmatch(r"/[a-zA-Z0-9_./-]+", dest.path)
-                or ".." in dest.path
-                or dest.path.startswith("//")
+                link.rstrip("/") == url.rstrip("/")
+                or urlsplit(link).path == "/"
+                or ".." in urlsplit(link).path
             ):
                 continue
-        except ValueError:
+        except (ValueError, Denied):
             continue
         anchors[identity(parts[0])].add(link)
     by_name = Counter(identity(i["name"]) for i in rows)
@@ -90,7 +106,8 @@ def linked_roles(page, org, url, *, labels=None):
     for row in rows:
         name = identity(row["name"])
         if (
-            by_name[name] != 1
+            row.get("method") == "embedded_team"
+            or by_name[name] != 1
             or len(anchors[name]) != 1
             or EXECUTIVE.search(row["title"])
         ):

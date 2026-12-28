@@ -290,3 +290,38 @@ def test_duplicate_roster_held(store):
         assert r["accepted"] == 0 and r["bios"]["mirrored_roster"] == 1
         with store.transaction() as db:
             assert db.scalar(select(func.count()).select_from(Person)) == 1
+
+
+def test_benchmark_counts_links_and_preserves_unknown(tmp_path, monkeypatch):
+    db = fixture_directory(tmp_path)
+    now = [int(time.time())]
+
+    def step(elapsed):
+        now[0] += elapsed
+
+    def measure(item):
+        return (
+            item,
+            {
+                "status": "team",
+                "qualified": True,
+                "team": "https://example.com/team",
+                "pages": 1,
+                "roles": 3,
+                "categories": {},
+                "eligible_links": 2,
+            },
+            1,
+        )
+
+    monkeypatch.setattr(benchmark, "measure", measure)
+    path = tmp_path / "ledger.json"
+    result = benchmark.run(db, path, 20, 10, lambda: now[0], step)
+    db.close()
+    assert result["eligible_links"] == 4 and result["teams_with_links"] == 2
+    state = json.loads(path.read_bytes())
+    for sample in state["samples"]:
+        del sample["eligible_links"]
+    report = benchmark.report(state, now[0])
+    assert report["eligible_links"] is None and report["teams_unknown_links"] == 2
+    assert report["teams_without_links"] == 0

@@ -9,6 +9,7 @@ from .leadership import extract, identity
 from .navigation import destination
 from .qualify import role_counts
 from .sources import MAX_PAGE
+from .staff import linked_roles
 
 
 def read(path, limit):
@@ -39,6 +40,8 @@ def compare(static, response, url, company):
         raise ValueError("Expected a successful result for the exact same page")
     result = {}
     identities = []
+    linked = []
+    org = {"domain": urlsplit(url).hostname, "name": company}
     for key, page in (("static", static), ("firecrawl", data.get("html"))):
         if (
             not isinstance(page, str)
@@ -47,12 +50,25 @@ def compare(static, response, url, company):
             or "captcha" in page.lower()
         ):
             raise ValueError("Unsupported or challenged page")
-        rows = extract(page, company)
+        rows = extract(page, company, include_embedded=True)
+        linked.append(
+            {
+                (identity(r["name"]), identity(r["title"]), link)
+                for r, link in linked_roles(page, org, url, labels=rows)
+            }
+        )
         identities.append({(identity(r["name"]), identity(r["title"])) for r in rows})
-        result[key] = {"roles": len(rows), "categories": role_counts(rows)}
+        result[key] = {
+            "roles": len(rows),
+            "eligible_links": len(linked[-1]),
+            "categories": role_counts(rows),
+        }
     a, b = identities
     return {
         **result,
+        "overlap_links": len(linked[0] & linked[1]),
+        "static_only_links": len(linked[0] - linked[1]),
+        "firecrawl_only_links": len(linked[1] - linked[0]),
         "overlap": len(a & b),
         "static_only": len(a - b),
         "firecrawl_only": len(b - a),

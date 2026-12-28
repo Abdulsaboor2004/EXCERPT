@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 from .discovery import encoded, save
-from .qualify import candidates, connect, measure, record
+from .qualify import candidates, connect, count_links, link_counts, measure, record
 
 DURATION = 24 * 3600
 INTERVAL = 300
@@ -20,7 +20,9 @@ def report(state, now):
     rows = state["samples"]
     statuses = Counter(s["status"] for s in rows)
     categories = Counter()
+    link_totals = Counter()
     for s in rows:
+        count_links(link_totals, s)
         categories.update(s["categories"])
     times = sorted(s["seconds"] for s in rows)
     start = state["start"]
@@ -36,6 +38,7 @@ def report(state, now):
         "qualified": sum(s["qualified"] for s in rows),
         "team_pages": statuses["team"],
         "candidate_roles": sum(s["roles"] for s in rows),
+        **link_counts(link_totals),
         "categories": dict(categories),
         "statuses": dict(statuses),
         "median_seconds": round(statistics.median(times), 3) if rows else None,
@@ -90,7 +93,11 @@ def run(
                     k: result[k]
                     for k in ("status", "qualified", "roles", "categories", "pages")
                 }
-                | {"seconds": seconds, "at": now}
+                | {
+                    "seconds": seconds,
+                    "at": now,
+                    "eligible_links": result.get("eligible_links"),
+                }
             )
             state["last_update"] = int(clock())
             save(path, encoded(state))

@@ -90,6 +90,7 @@ def check(item):
                 "brand_points",
                 "history_points",
                 "previous_points",
+                "link_points",
             )
             if key in item
         },
@@ -120,8 +121,19 @@ def check(item):
                 TEAM.fullmatch(fold(h.text_content()))
                 for h in doc.xpath("//h1|//h2|//h3")
             ):
-                rows = extract(page, item["name"])
+                rows = extract(page, employer_name(item), include_embedded=True)
                 if rows:
+                    embedded = sum(row["method"] == "embedded_team" for row in rows)
+                    if embedded == len(rows) and depth < 2:
+                        # Hydration state can be shared by every page on a site.
+                        # Prefer a more specific roster when explicitly linked.
+                        link = next_page(doc, url, visited)
+                        if link and TEAM.fullmatch(
+                            fold(link.rstrip("/").rsplit("/", 1)[-1])
+                        ):
+                            url = link
+                            out["route"] = "navigation"
+                            continue
                     counts = role_counts(rows)
                     score, factors = page_score(doc, url, rows, counts)
                     return {
@@ -134,6 +146,7 @@ def check(item):
                         "status": "team",
                         "team": url,
                         "roles": len(rows),
+                        "embedded_roles": embedded,
                         "eligible_links": sum(
                             1 for _ in linked_roles(page, item, url, labels=rows)
                         ),
@@ -218,7 +231,31 @@ def record(db, item, result, seconds):
         )
 
 
+def link_counts(totals):
+    """Report only observed links. Legacy rosters cannot establish zero coverage."""
+    measured = totals["linked"] + totals["empty"]
+    return {
+        "eligible_links": totals["links"]
+        if measured or not totals["unknown"]
+        else None,
+        "teams_with_links": totals["linked"],
+        "teams_without_links": totals["empty"],
+        "teams_unknown_links": totals["unknown"],
+    }
+
+
+def count_links(totals, row):
+    if row.get("status") == "team":
+        count = row.get("eligible_links")
+        if count is None:
+            totals["unknown"] += 1
+        else:
+            totals["linked" if count else "empty"] += 1
+            totals["links"] += count
+
+
 def summary(db, since=0):
+    link_totals = Counter()
     statuses = Counter()
     categories = Counter()
     sitemap_outcomes = Counter()
@@ -232,6 +269,7 @@ def summary(db, since=0):
         seconds += row["seconds"]
         statuses[row["status"]] += 1
         details = json.loads(row["details"])
+        count_links(link_totals, {**details, "status": row["status"]})
         categories.update(details["categories"])
         sitemap_reads += details.get("sitemap_reads", 0)
         sitemap_parsed += details.get("sitemap_parsed", 0)
@@ -244,6 +282,7 @@ def summary(db, since=0):
         "qualified": qualified,
         "team_pages": statuses["team"],
         "candidate_roles": roles,
+        **link_counts(link_totals),
         "sitemap_reads": sitemap_reads,
         "sitemap_parsed": sitemap_parsed,
         "sitemap_outcomes": dict(sitemap_outcomes),
@@ -277,7 +316,10 @@ def main():
         if args.action == "teams":
             for r in db.execute(
                 """SELECT q.*,i.attribution FROM qualification q JOIN candidates c USING(domain,country,name,region) JOIN imports i USING(region)
-                    WHERE q.team IS NOT NULL AND q.checked>? ORDER BY coalesce(json_extract(q.details,'$.score'),0) DESC,q.domain""",
+                    WHERE q.team IS NOT NULL AND q.checked>? ORDER BY
+                    CASE WHEN json_extract(q.details,'$.eligible_links')>0 THEN 0
+                         WHEN json_extract(q.details,'$.eligible_links') IS NULL THEN 1 ELSE 2 END,
+                    coalesce(json_extract(q.details,'$.score'),0) DESC,q.domain""",
                 (time.time() - 7 * 86400,),
             ):
                 print(

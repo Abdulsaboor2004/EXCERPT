@@ -130,7 +130,118 @@ def card(parts, company):
         return name, role
 
 
-def extract(page, company):
+def embedded_team(doc, company):
+    """Read one bounded, employer-bound Next.js roster. Never evaluate scripts."""
+    scripts = doc.xpath('//script[@id="__NEXT_DATA__"]')
+    if len(scripts) != 1 or not company:
+        return
+    script = scripts[0]
+    text = script.text or ""
+    if (
+        script.get("type") != "application/json"
+        or "src" in script.attrib
+        or script.xpath(
+            'ancestor-or-self::*[@hidden or @aria-hidden="true" or self::template or self::noscript or self::form or self::footer or self::nav]'
+        )
+        or len(text.encode()) > 262144
+        or any(HISTORY.search(h.text_content()) for h in doc.xpath("//h1|//h2|//h3"))
+    ):
+        return
+    try:
+        props = json.loads(text)["props"]["pageProps"]
+        employer = props["company"]
+        people = props["teamMembers"]
+        if not isinstance(employer["name"], str) or identity(
+            employer["name"]
+        ) != identity(company):
+            return
+    except (TypeError, KeyError, ValueError, RecursionError):
+        return
+    if not isinstance(people, list) or len(people) > 200:
+        return
+    for person in people:
+        if (
+            isinstance(person, dict)
+            and not person.get("endDate")
+            and person.get("isCurrent", True) is True
+            and person.get("active", True) is True
+            and person.get("status", "active") in ("active", "current")
+            and not person.get("former")
+            and not person.get("hidden")
+            and "worksFor" not in person
+            and "company" not in person
+        ):
+            yield person.get("name"), person.get("jobTitle")
+
+
+PROFILE_LABELS = {
+    "view profile",
+    "biography",
+    "zum profil",
+    "voir le profil",
+    "ver perfil",
+    "bekijk profiel",
+}
+
+
+def marked(node):
+    return node.tag in ("article", "div", "li", "section") and (
+        "data-team-member" in node.attrib
+        or bool({"team-member", "person-card", "staff-card"}.intersection(node.classes))
+    )
+
+
+def labeled_card(node):
+    """Return a pair for explicit fields, False for conflicts and None for ordinary cards."""
+    if node.get("data-end-date") or node.get(
+        "data-status", "active"
+    ).casefold() not in ("active", "current"):
+        return False
+    names, titles = [], []
+    for field in node.iterdescendants():
+        if not isinstance(field.tag, str):
+            continue
+        if marked(field) or field.get("itemprop") in ("worksFor", "endDate"):
+            return False
+        if "data-member-name" in field.attrib or {
+            "member-name",
+            "person-name",
+            "team-member__name",
+        }.intersection(field.classes):
+            names.append(field)
+        if "data-job-title" in field.attrib or {
+            "job-title",
+            "person-role",
+            "team-member__role",
+        }.intersection(field.classes):
+            titles.append(field)
+    if not names and not titles:
+        return None
+    # A conventional heading and role paragraph may have only one explicit class.
+    if not names:
+        names = node.xpath("./h2|./h3|./h4")
+    if not titles:
+        titles = node.xpath("./p")
+    text = " ".join(node.itertext())
+    if (
+        len(names) != 1
+        or len(titles) != 1
+        or HISTORY.search(text)
+        or NEGATIVE.search(text)
+    ):
+        return False
+    name, title = (clean(" ".join(f.itertext())) for f in (names[0], titles[0]))
+    if any(
+        name_ok(clean(t))
+        and identity(t) not in PROFILE_LABELS
+        and identity(t) != identity(name)
+        for t in node.itertext()
+    ):
+        return False
+    return (name, title) if name_ok(name) and role_ok(title) else False
+
+
+def extract(page, company, *, include_embedded=False):
     """Pair short labels only inside one card. Never join a name to page-wide text."""
     doc = html.fromstring(
         page.encode(), parser=html.HTMLParser(encoding="utf-8", no_network=True)
@@ -159,6 +270,9 @@ def extract(page, company):
         "footer",
     }:
         return []
+    if include_embedded:
+        for name, title in embedded_team(doc, company):
+            add(name, title, "embedded_team")
     for text in doc.xpath('//script[@type="application/ld+json"]/text()'):
         try:
             value = json.loads(text)
@@ -214,6 +328,16 @@ def extract(page, company):
             node.drop_tree()
     # Only consider the closest block with a plausible title. Do not pair siblings
     # belonging to distinct people, or use a biography paragraph as a title.
+    # Never let a generic ancestor or child reassemble a conflicting marked card.
+    labeled = {}
+    covered = set()
+    for node in doc.iter():
+        if node not in covered and marked(node):
+            pair = labeled_card(node)
+            if pair is not None:
+                labeled[node] = pair
+                covered.update(node.iter())
+                covered.update(node.iterancestors())
     excluded = False
     for node in doc.iter():
         if node.tag in ("h1", "h2", "h3"):
@@ -228,6 +352,10 @@ def extract(page, company):
             ):
                 excluded = False
         if excluded:
+            continue
+        if node in covered:
+            if labeled.get(node):
+                add(*labeled[node], "labeled_card")
             continue
         if node.tag in ("h2", "h3", "h4") and node.getparent() is not None:
             # A short role label directly under a name may precede a longer biography.
@@ -247,7 +375,10 @@ def extract(page, company):
             ):
                 name = " ".join(node.itertext())
                 title = label.text_content()
-                if (identity(name), identity(title)) not in pairs:
+                if pairs.get((identity(name), identity(title)), {}).get("method") in (
+                    None,
+                    "embedded_team",
+                ):
                     add(name, title, "heading_label")
         if node.tag in ("li", "article"):
             headings = node.xpath(".//h2|.//h3|.//h4")
