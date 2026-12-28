@@ -176,11 +176,19 @@ def embedded_team(doc, company):
 
 PROFILE_LABELS = {
     "view profile",
+    "read bio",
+    "read full bio",
+    "view bio",
+    "view full bio",
+    "read biography",
+    "view biography",
     "biography",
     "zum profil",
     "voir le profil",
     "ver perfil",
     "bekijk profiel",
+    "zobacz profil",
+    "vedi profilo",
 }
 
 

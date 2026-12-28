@@ -63,30 +63,112 @@ def visible(page):
     return doc
 
 
+def profile_label(anchor, references, pairs):
+    """Resolve visible and accessible profile labels without guessing a URL."""
+    parts = [clean(t) for t in anchor.itertext() if t.strip()]
+    text = " ".join(parts)
+    labels = [anchor.get("aria-label", ""), *anchor.xpath(".//img/@alt")]
+    if "aria-labelledby" in anchor.attrib:
+        ids = anchor.get("aria-labelledby").split()
+        if len(ids) != 1 or len(references[ids[0]]) != 1:
+            return
+        labels.append(" ".join(references[ids[0]][0].itertext()))
+    # A visible full name may precede a role, a decorative icon or an action.
+    # An accessible name can corroborate it, but never replace a conflicting name.
+    generic = identity(text) in PROFILE_LABELS
+    explicit_name = PROFILE_PREFIX.sub("", text)
+    if text and not generic and not name_ok(explicit_name):
+        if not name_ok(parts[0]) or any(
+            name_ok(t)
+            and identity(t) not in PROFILE_LABELS
+            and identity(t) != identity(parts[0])
+            for t in parts[1:]
+        ):
+            return
+        explicit_name = parts[0]
+    indirect = not text or generic
+    names = set() if indirect else {identity(explicit_name)}
+    for value in labels:
+        value = clean(value)
+        if not value:
+            continue
+        if identity(value) in PROFILE_LABELS:
+            generic = True
+            continue
+        label = PROFILE_PREFIX.sub("", value)
+        label = re.sub(
+            r"^(?:headshot|photograph|photo|portrait|picture) of +",
+            "",
+            label,
+            flags=re.IGNORECASE,
+        )
+        if name_ok(label):
+            names.add(identity(label))
+        elif indirect or NEGATIVE.search(label):
+            return
+    if len(names) > 1 or not (names or generic):
+        return
+    for depth, owner in enumerate(anchor.iterancestors()):
+        if depth >= 5 or owner.tag in ("nav", "footer", "main", "body"):
+            break
+        if owner.tag not in ("article", "li", "div", "section"):
+            continue
+        explicit = marked(owner)
+        headings = owner.xpath(".//h2|.//h3|.//h4")
+        if not headings and not explicit and owner.tag == "div":
+            continue
+        if len(headings) > 1 and indirect:
+            return
+        heading = clean(" ".join(headings[0].itertext())) if len(headings) == 1 else ""
+        if names and name_ok(heading) and identity(heading) not in names:
+            return
+        if names and not indirect:
+            return next(iter(names))
+        if len(owner.xpath(".//a[@href]")) != 1:
+            return
+        pair = labeled_card(owner) if explicit else None
+        if pair is None and heading and headings[0].getparent() is owner:
+            title = headings[0].getnext()
+            if (
+                title is not None
+                and title.tag in ("p", "span", "small")
+                and not len(title)
+                and not owner.xpath(".//*[@itemprop='endDate' or @itemprop='worksFor']")
+                and not NEGATIVE.search(" ".join(owner.itertext()))
+                and not HISTORY.search(" ".join(owner.itertext()))
+                and not any(
+                    name_ok(clean(t))
+                    and identity(t) not in PROFILE_LABELS
+                    and identity(t) != identity(heading)
+                    for t in owner.itertext()
+                )
+            ):
+                pair = (heading, title.text_content())
+        if pair and (identity(pair[0]), identity(pair[1])) in pairs:
+            key = identity(pair[0])
+            if not names or key in names:
+                return key
+        return
+    if names and not indirect:
+        return next(iter(names))
+
+
 def linked_roles(page, org, url, *, labels=None):
     """Only accept an unambiguous link inside the same card or name heading."""
     doc = visible(page)
     rows = labels if labels is not None else extract(page, org["name"])
-    labeled = {
+    pairs = {
         (identity(r["name"]), identity(r["title"]))
         for r in rows
-        if r.get("method") == "labeled_card"
+        if r.get("method") != "embedded_team"
     }
+    references = defaultdict(list)
+    for node in doc.xpath("//*[@id]"):
+        references[node.get("id")].append(node)
     anchors = defaultdict(set)
     for a in doc.xpath("//a[@href]"):
-        parts = [clean(x) for x in a.itertext() if x.strip()]
-        label = PROFILE_PREFIX.sub("", " ".join(parts))
-        if labeled and identity(" ".join(parts)) in PROFILE_LABELS:
-            owner = next((p for p in a.iterancestors() if marked(p)), None)
-            if owner is None or len(owner.xpath(".//a[@href]")) != 1:
-                continue
-            pair = labeled_card(owner)
-            if not pair or (identity(pair[0]), identity(pair[1])) not in labeled:
-                continue
-            parts = [pair[0]]
-        elif name_ok(label):
-            parts = [label]
-        if not parts or not name_ok(parts[0]):
+        name = profile_label(a, references, pairs)
+        if not name:
             continue
         try:
             link = target(
@@ -100,7 +182,7 @@ def linked_roles(page, org, url, *, labels=None):
                 continue
         except (ValueError, Denied):
             continue
-        anchors[identity(parts[0])].add(link)
+        anchors[name].add(link)
     by_name = Counter(identity(i["name"]) for i in rows)
     by_link = Counter(link for links in anchors.values() for link in links)
     for row in rows:

@@ -351,14 +351,43 @@ def compare_snapshots(ror, overture):
     }
 
 
+def directory_sources(names):
+    names = set(names)
+    sources = ("ror", "overture")
+    if "osm" in names:
+        sources += ("osm",)
+    if names != set(sources):
+        raise ValueError("Expected ROR and Overture, optionally with OSM")
+    return sources
+
+
+def check_directory(db, source):
+    snapshot = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='snapshot'"
+    ).fetchone()
+    if source == "osm":
+        if not snapshot and [
+            r[0] for r in db.execute("SELECT DISTINCT attribution FROM imports")
+        ] == [ATTRIBUTION]:
+            return
+    elif snapshot and [r[0] for r in db.execute("SELECT source FROM snapshot")] == [
+        source
+    ]:
+        return
+    raise ValueError("Wrong snapshot")
+
+
 def matched_sample(membership, labels, limit, seed):
-    """Balance reviewed strata without inferring a sector or a locality from the source."""
-    if set(membership) != {"ror", "overture"} or not 1 <= limit <= 1000 or not seed:
-        raise ValueError("Expected two sources, a seed and a limit from 1 to 1000")
-    union = membership["ror"] | membership["overture"]
-    shared = membership["ror"] & membership["overture"]
+    """Balance reviewed strata across two or three distinct directories."""
+    sources = directory_sources(membership)
+    if not 1 <= limit <= 1000 or not seed:
+        raise ValueError("Expected a seed and a limit from 1 to 1000")
+    union, shared = set(), set()
+    for source in sources:
+        shared.update(union & membership[source])
+        union.update(membership[source])
     seen = set()
-    strata = defaultdict(lambda: {"ror": [], "overture": []})
+    strata = defaultdict(lambda: {source: [] for source in sources})
     for label in labels:
         row = Review.model_validate(label)
         if row.domain in seen or row.domain not in union:
@@ -366,7 +395,7 @@ def matched_sample(membership, labels, limit, seed):
         seen.add(row.domain)
         if row.domain in shared:
             continue
-        source = "ror" if row.domain in membership["ror"] else "overture"
+        source = next(k for k in sources if row.domain in membership[k])
         strata[row.metro, row.sector][source].append(row.domain)
 
     def ordering(domain):
@@ -374,16 +403,18 @@ def matched_sample(membership, labels, limit, seed):
 
     plan = []
     groups = []
+    metric = "pairs" if len(sources) == 2 else "triples"
     for (metro, sector), pools in sorted(strata.items()):
         available = {source: len(domains) for source, domains in pools.items()}
         size = min(limit, *available.values())
-        groups.append({"metro": metro, "sector": sector, **available, "pairs": size})
-        for source, domains in pools.items():
-            for domain in sorted(domains, key=ordering)[:size]:
+        groups.append({"metro": metro, "sector": sector, **available, metric: size})
+        selected = {s: sorted(pools[s], key=ordering)[:size] for s in sources}
+        for i in range(size):
+            for s in sources:
                 plan.append(
                     {
-                        "source": source,
-                        "domain": domain,
+                        "source": s,
+                        "domain": selected[s][i],
                         "metro": metro,
                         "sector": sector,
                     }
@@ -391,19 +422,20 @@ def matched_sample(membership, labels, limit, seed):
     return {
         "shared": len(shared),
         "unreviewed": len(union - shared - seen),
-        "pairs": len(plan) // 2,
-        "unpaired_strata": sum(not group["pairs"] for group in groups),
+        metric: len(plan) // len(sources),
+        "unpaired_strata": sum(not group[metric] for group in groups),
         "strata": groups,
     }, plan
 
 
 def sample_roots(roots, reviewed, limit, seed, output):
     membership = {}
-    for source, root in zip(("ror", "overture"), roots, strict=True):
+    for source, root in zip(
+        ("ror", "overture", "osm")[: len(roots)], roots, strict=True
+    ):
         uri = (root / "companies.sqlite").resolve().as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True)) as db:
-            if db.execute("SELECT source FROM snapshot").fetchall() != [(source,)]:
-                raise ValueError("Expected ROR then Overture snapshots")
+            check_directory(db, source)
             membership[source] = {
                 r[0] for r in db.execute("SELECT domain FROM observations")
             }
@@ -436,6 +468,9 @@ def main():
     parser.add_argument(
         "--reviewed", type=Path, help="JSON Lines of reviewed metro and sector labels"
     )
+    parser.add_argument(
+        "--osm", type=Path, help="Include a third, Geofabrik directory in sampling"
+    )
     parser.add_argument("--per-group", type=int)
     parser.add_argument("--seed")
     parser.add_argument(
@@ -444,6 +479,8 @@ def main():
     args = parser.parse_args()
     if args.directory and not args.ror:
         parser.error("--directory goes with --ror")
+    if args.osm and not args.reviewed:
+        parser.error("--osm requires a reviewed sample")
     if args.reviewed and not args.snapshots:
         parser.error("--reviewed requires --snapshots")
     if not args.reviewed and any(
@@ -456,7 +493,11 @@ def main():
         print(
             json.dumps(
                 sample_roots(
-                    args.snapshots, args.reviewed, args.per_group, args.seed, args.plan
+                    args.snapshots + ([args.osm] if args.osm else []),
+                    args.reviewed,
+                    args.per_group,
+                    args.seed,
+                    args.plan,
                 ),
                 indent=2,
             )

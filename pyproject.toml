@@ -24,3 +24,6 @@ testpaths = ["tests"]
 
 [tool.ruff]
 target-version = "py312"
+
+[tool.setuptools.package-data]
+excerpt = ["replay.cjs"]

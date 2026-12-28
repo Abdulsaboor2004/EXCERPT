@@ -1,4 +1,4 @@
-"""Measure qualification loss for fixed ROR and Overture plans. Offline by default."""
+"""Measure qualification loss for fixed ROR, Overture and optional OSM plans. Offline by default."""
 
 import argparse
 import json
@@ -14,7 +14,7 @@ from pydantic import Field, TypeAdapter, model_validator
 
 from . import qualify
 from .contracts import TrialLabel
-from .coverage import Host, read_trials
+from .coverage import Host, check_directory, directory_sources, read_trials
 from .trials import PlanEntry
 
 WEEK = 7 * 86400
@@ -49,7 +49,8 @@ def fingerprint(plan, campaign):
     if not plan or len({r.domain for r in plan}) != len(plan):
         raise ValueError("Expected a nonempty plan with unique domains")
     groups = Counter((r.metro, r.sector, r.source) for r in plan)
-    if any(groups[m, s, "ror"] != groups[m, s, "overture"] for m, s, _ in groups):
+    sources = directory_sources({r.source for r in plan})
+    if any(len({groups[m, s, k] for k in sources}) != 1 for m, s, _ in groups):
         raise ValueError("Unbalanced plan")
     return sha256(
         json.dumps([campaign, sorted(r.model_dump_json() for r in plan)]).encode()
@@ -95,6 +96,9 @@ def classify(domain, result, seconds):
 
 def collect(plan, roots, journal, campaign):
     digest = fingerprint(plan, campaign)
+    sources = directory_sources({r.source for r in plan})
+    if set(roots) != set(sources):
+        raise ValueError("Directory roots must match the plan")
     if len(plan) > 100:
         raise ValueError("Use at most 100 reviewed hosts per run")
     with ExitStack() as stack:
@@ -103,17 +107,19 @@ def collect(plan, roots, journal, campaign):
             if not (root / "companies.sqlite").is_file():
                 raise ValueError("Missing directory snapshot")
             db = stack.enter_context(closing(qualify.connect(root)))
-            if db.execute("SELECT source FROM snapshot").fetchone()[0] != source:
-                raise ValueError("Wrong snapshot")
+            check_directory(db, source)
             databases[source] = db
         jobs = []
         countries = Counter()
         for row in plan:
             db = databases[row.source]
-            other = databases["ror" if row.source == "overture" else "overture"]
-            if other.execute(
-                "SELECT 1 FROM observations WHERE domain=?", (row.domain,)
-            ).fetchone():
+            if any(
+                other.execute(
+                    "SELECT 1 FROM observations WHERE domain=?", (row.domain,)
+                ).fetchone()
+                for key, other in databases.items()
+                if key != row.source
+            ):
                 raise ValueError("Shared or misassigned host")
             found = db.execute(
                 """SELECT c.*,o.hostname,q.checked FROM observations c
@@ -130,7 +136,7 @@ def collect(plan, roots, journal, campaign):
             (row.metro, row.sector) for row, _, item in jobs if item is None
         }
         if any(
-            countries[m, s, c, "ror"] != countries[m, s, c, "overture"]
+            len({countries[m, s, c, k] for k in sources}) != 1
             for m, s, c, _ in countries
             if (m, s) not in missing_groups
         ):
@@ -161,6 +167,7 @@ def load(path, plan, campaign):
 
 def summarize(plan, records, trials, campaign):
     digest = fingerprint(plan, campaign)
+    sources = directory_sources({r.source for r in plan})
     planned = {row.domain: row for row in plan}
     observations = {}
     for record in records:
@@ -207,6 +214,10 @@ def summarize(plan, records, trials, campaign):
             if matched
             else None,
             "stop_reasons": dict(Counter(r.reason for r in observed if r.reason)),
+            "eligible_links": sum(eligible) if None not in eligible else None,
+            "links_per_attempt": round(sum(eligible) / attempted, 4)
+            if attempted and None not in eligible
+            else None,
             "rosters_without_links": eligible.count(0),
             "unknown_link_coverage": eligible.count(None),
             "linked_observations": sum_known("linked"),
@@ -242,14 +253,15 @@ def summarize(plan, records, trials, campaign):
         "overall": total,
         "sources": {
             source: counts([r for r in plan if r.source == source])
-            for source in ("ror", "overture")
+            for source in sources
         },
         "strata": strata,
         "qualification_complete": total["qualification_attempted"] == len(plan),
         "staff_complete": bool(total["rosters"])
         and total["staff_completed"] == total["rosters"],
         "paired_staff_coverage": all(
-            v["ror"]["staff_completed"] == v["overture"]["staff_completed"] > 0
+            len({v[k]["staff_completed"] for k in sources}) == 1
+            and v["ror"]["staff_completed"] > 0
             for v in strata.values()
         ),
     }
@@ -261,7 +273,7 @@ def main():
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--journal", type=Path, required=True)
     parser.add_argument("--campaign", required=True)
-    for option in ("ror", "overture", "trials"):
+    for option in ("ror", "overture", "osm", "trials"):
         parser.add_argument("--" + option, type=Path)
     args = parser.parse_args()
     plan = list(read_trials(args.plan, PlanEntry))
@@ -270,7 +282,8 @@ def main():
             parser.error("Collect requires both directory roots and no trials")
         collect(
             plan,
-            {"ror": args.ror, "overture": args.overture},
+            {"ror": args.ror, "overture": args.overture}
+            | ({"osm": args.osm} if args.osm else {}),
             args.journal,
             args.campaign,
         )

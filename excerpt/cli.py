@@ -167,7 +167,9 @@ def main():
     if args.cmd in ("trial-check", "trial-run"):
         cfg = trials.bind_plan(cfg, args.campaign, args.plan)
         if args.cmd == "trial-check":
-            emit({"domains": len(cfg.sources), "pairs": len(cfg.sources) // 2})
+            width = len({source.trial.source for source in cfg.sources})
+            metric = "triples" if width == 3 else "pairs"
+            emit({"domains": len(cfg.sources), metric: len(cfg.sources) // width})
             return 0
         args.cmd = "run"
     if args.power:

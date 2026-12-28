@@ -11,12 +11,12 @@ from typing import Literal
 from sqlalchemy import func, select
 
 from .contracts import Settings, TrialConfig
-from .coverage import Review, Trial, compare_trials, read_trials
+from .coverage import Review, Trial, compare_trials, directory_sources, read_trials
 from .schema import TrialAttempt, TrialPerson
 
 
 class PlanEntry(Review):
-    source: Literal["ror", "overture"]
+    source: Literal["ror", "overture", "osm"]
 
 
 def bind_plan(cfg, campaign, path):
@@ -49,13 +49,14 @@ def bind_plan(cfg, campaign, path):
             source.every_seconds,
         ][row.source] += 1
         selected.append(source.model_dump() | {"trial": tag.model_dump()})
-    if not selected or any(
-        counts["ror"] != counts["overture"] for counts in strata.values()
-    ):
+    sources = directory_sources(set().union(*strata.values()))
+    if any(len({counts[s] for s in sources}) != 1 for counts in strata.values()):
         raise ValueError(
-            "Balance both sources by metro, sector, country, biography budget and cadence"
+            "Balance all sources by metro, sector, country, biography budget and cadence"
         )
-    return Settings.model_validate(cfg.model_dump() | {"sources": selected})
+    return Settings.model_validate(
+        cfg.model_dump() | {"sources": selected, "adaptive_staff": False}
+    )
 
 
 def attempt_id(token):

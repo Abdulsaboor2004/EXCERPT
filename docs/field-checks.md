@@ -1,0 +1,84 @@
+# Employment discovery checks · 28 December 2026
+
+Results below come from separate samples outside the running 24-hour benchmark. All network checks used the existing HTTPS, host validation, publisher policy and pacing rules. Stops remained in the denominator. Paid API spend was zero. No accepted professionals were produced by these checks.
+
+## Biography discovery
+
+EXCERPT reads the visible anchor, its accessible name, a single unambiguous `aria-labelledby` reference and portrait alternative text. Generic links such as “Read bio” need a unique name, role and destination inside the same card. The matcher inspects at most five ancestors. It skips conflicting identities, multiple generic destinations, off-host URLs and embedded-only labels. A subsequent biography must still agree with the roster. Link eligibility alone cannot establish employment.
+
+A targeted pilot used company leadership pages separately from directory qualification. The first two batches attempted 12 unreserved sites. [InsightFinder](https://insightfinder.com/company/team/), [Forfusion](https://www.forfusion.com/team), [Causeway](https://www.causeway.com/team), [ToolsGroup](https://www.toolsgroup.com/leadership-team/), [Unanet](https://unanet.com/about/leadership) and [Cerby](https://www.cerby.com/about-us/leadership) yielded 59 labels in total. Both link matchers returned zero eligible links on that input. Four other sites returned HTTP 403 and two showed challenge markers. Unanet exposed 11 “Read bio” actions. That observation prompted a new rule for explicit biography actions, including nested controls.
+
+A separate four-site check after that change yielded zero labels at [Tealium](https://tealium.com/company/leadership/), 16 at [Improving](https://www.improving.com/company/leadership/) and two HTTP 403 responses. On the same Improving page and candidate labels, the matcher from 505e3cc found 15 possible destinations while the experimental matcher returned zero. We corrected synthetic failures involving decorated links and mixed name, title and action text. The specific cause on Improving remains unconfirmed. No raw HTML was retained and no publisher was immediately rechecked. Neither the recovered count on Improving nor the eligible count after the Unanet change is known. No live biography verification ran in these batches.
+
+## Three-directory comparison
+
+Three reviewed software-related domains per source were selected in the Berlin metro area. The planning pool excluded 80 hosts occurring in at least two of the three input snapshots across their full extents. ROR coordinates can be city centroids. ROR and OSM cover larger areas than the single Overture shard. This small, intentionally selected sample cannot establish a winning source.
+
+| Source | Checks | Matched | Roster | Eligible links | Qualification seconds |
+|---|---:|---:|---:|---:|---:|
+| ROR | 3 | 0 | 0 | 0 | 6.430 |
+| Overture | 3 | 1 | 0 | 0 | 16.979 |
+| OSM via Geofabrik | 3 | 1 | 0 | 0 | 16.922 |
+
+With identical per-domain limits, nine attempts used 17 HTTP requests and 40.331 worker-seconds. Five access stops, one technical failure, one unconfirmed domain and two matches without rosters accounted for every check. No paired staff sample existed.
+
+### Reproduce with fresh, private working directories
+
+Use reviewed labels as in the [sampling guide](source-review.md#matched-offline-plans). Keep previous reservations and cooldowns out of the new sample. Never point collection at an active directory. Use a separate copy of each snapshot.
+
+```sh
+python -m excerpt.coverage --snapshots data/test/ror data/test/overture \
+  --osm data/test/osm --reviewed data/test/reviewed.jsonl \
+  --seed berlin-08 --per-group 3 --plan data/test/plan.jsonl
+python -m excerpt.losses collect --campaign berlin-08 --plan data/test/plan.jsonl \
+  --ror data/test/ror --overture data/test/overture --osm data/test/osm \
+  --journal data/test/results.jsonl
+python -m excerpt.losses report --campaign berlin-08 --plan data/test/plan.jsonl \
+  --journal data/test/results.jsonl
+```
+
+Only `collect` makes website requests. Omit both `--osm` options for a two-source comparison. Planning interleaves the sources within each metro and sector. The collector checks country balance and source membership and rejects shared hosts. Each invocation allows at most 100 reviewed hosts. Reported links per attempt include all attempted domains. If a roster lacks a link measurement the rate is unavailable. For [staff trials](trials.md) the country, biography budget and cadence must also balance. Use a new campaign label after changing collection or matching rules.
+
+## Selective JavaScript replay
+
+The optional Linux command compares one previously permitted, saved HTML page with its locally rendered copy. It skips pages with usable static biography links, unsupported content, login or challenge markers, pages without executable inline scripts and pages without team or company cues. Supply the exact approved URL and a trusted runtime. Review access and reuse terms before keeping an HTML file. Delete it after evaluation.
+
+The pilot used Playwright 1.58.1 and its matching Chromium headless shell. The machine already had Node.js, Bubblewrap, a systemd user session and namespace support. A dedicated directory with only the trusted runtime is sufficient. Example setup for a new host follows.
+
+```sh
+runtime="$PWD/data/replay-runtime"
+mkdir -p "$runtime"
+npm install --prefix "$runtime" --ignore-scripts playwright@1.58.1
+PLAYWRIGHT_BROWSERS_PATH="$runtime/browsers" node "$runtime/node_modules/playwright/cli.js" install chromium --only-shell
+python -m excerpt.render --runtime "$runtime" --static data/approved.html \
+  --url https://example.org/team --company Example
+```
+
+The runtime has a separate network namespace, read-only dependencies, temporary browser storage, a 768 MiB service limit, a one-core CPU quota and a 12-second service deadline. The browser receives only the supplied document. Service workers and further requests are blocked. External scripts and remote APIs therefore cannot hydrate an empty page. The command fails if isolation cannot start. It returns aggregate counts and never inserts rendered labels into the staff ledger.
+
+[Plausible](https://plausible.io/about), [Automattic](https://automattic.com/about/) and [Airbyte](https://airbyte.com/company/about-us) supplied three public company pages. Static extraction found four labels in total, all from Airbyte, and zero eligible links. Offline rendering added zero labels and zero links. Cold comparisons took 1.836, 2.268 and 1.897 seconds respectively, including startup. An inline synthetic card added one link. Keep browser replay out of normal collection until a larger sample shows an improvement.
+
+## Dutch and Polish evaluation
+
+This service uses the [ESCO classification of the European Commission](https://esco.ec.europa.eu/). The [five additional occupation identifiers](../excerpt/accuracy.py) are distinct from the original benchmark. The new preferred labels became development data once they informed rule changes. The 57 alternate labels were evaluated after those changes. No rules were tuned against their outcomes.
+
+```sh
+python -m excerpt.accuracy --root data/esco --independent --fetch
+python -m excerpt.accuracy --root data/esco --independent --alternatives
+```
+
+| Sample | Correct matches | False matches against four other occupations |
+|---|---:|---:|
+| Preferred before changes | 0 / 10 | 0 / 40 |
+| Preferred after changes | 9 / 10 | 0 / 40 |
+| Held-out alternatives | 2 / 57 | 0 / 228 |
+
+The original reference filter rejected eight preferred comparisons, and the localized title filter rejected two. After tuning, five Dutch and four Polish preferred labels matched. One Polish data-management label remained too broad. Both alternate matches were Dutch. Among 55 misses, 44 localized labels were unsupported and 11 had no whole-title equivalence. Separate synthetic changes to seniority, unit, geography and history produced zero matches in 268 checks, including labels already rejected in their base form. These checks do not establish production precision. The original benchmark remained at 20/35 preferred and 21/185 alternate matches.
+
+## Adaptive staff scheduling
+
+To enable the experimental policy for ordinary `run` or `watch`, set `adaptive_staff = true` at the top of the TOML file before any source tables. Use [observational trial tags](trials.md#run-a-paired-trial) for the reviewed staff publishers. Matched trial commands force fixed scheduling. The default scheduler is unchanged.
+
+The scheduler examines the first 64 due jobs. Only free, tagged staff jobs sharing the front job’s campaign, cadence and biography budget can exchange places. The 30-day history must match publisher ID, domain, source, sector and region. Start a fresh campaign whenever the source configuration changes. A source needs two completed runs and no interrupted or paid history in that window to earn a score. The numerator counts distinct canonical people still present in completed trial records. The denominator adds 30 seconds to recorded worker time, including failed attempts. This smoothing is a starting assumption. The score measures recent coverage per worker time. A recurring person can still contribute to multiple publishers.
+
+When the recent campaign launch count modulo four is three, the oldest due job retains priority. This gives less-tested jobs a turn. Concurrent workers may observe the same campaign count. Expired leases and previously successful jobs overdue by a full interval retain their positions. Claims still enforce due times, dependency ordering and row locks. No new network requests, shorter cooldowns or changes to verification standards follow from a score. Deployment performance remains unmeasured.

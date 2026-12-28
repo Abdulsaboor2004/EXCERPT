@@ -128,3 +128,95 @@ def test_embedded_history_and_card_state():
         CARD.replace('class="grid', 'data-end-date="2024" class="grid')
     )
     assert not list(linked_roles(CARD.replace("/people/mira", "/"), ORG, URL))
+
+
+@pytest.mark.parametrize(
+    "anchor",
+    [
+        '<a href="/mira" aria-label="View profile: Mira Levin"></a>',
+        '<a href="/mira" aria-labelledby="heading"></a>',
+        '<a href="/mira"><img alt="Mira Levin"></a>',
+        '<a href="/mira">View profile</a>',
+        '<a href="/mira">Zobacz profil</a>',
+    ],
+)
+def test_accessible_profile(anchor):
+    page = (
+        '<article><h3 id="heading">Mira Levin</h3><p>Software Engineer</p>'
+        + anchor
+        + "</article>"
+    )
+    assert [u for _, u in linked_roles(page, ORG, URL)] == ["https://example.com/mira"]
+
+
+@pytest.mark.parametrize(
+    "anchor",
+    [
+        '<a href="/mira" aria-label="Anna Wells">Mira Levin</a>',
+        '<a href="/mira" aria-labelledby="missing"></a>',
+        '<a href="/mira" aria-labelledby="heading"></a><div id="heading">Anna Wells</div>',
+        '<a href="/mira">View profile</a><a href="/other">View profile</a>',
+        '<a href="/mira" aria-label="View profile: Mira Levin"><img alt="Anna Wells"></a>',
+        '<a href="/mira" aria-label="View profile: Anna Wells"></a>',
+        '<a href="/mira">Contact us</a>',
+        '<a href="/mira">View profile</a><h4>Anna Wells</h4>',
+        '<a href="https://evil.test/x" aria-label="View profile: Mira Levin"></a>',
+    ],
+)
+def test_conflicting_or_ambiguous_profile(anchor):
+    page = (
+        '<article><h3 id="heading">Mira Levin</h3><p>Software Engineer</p>'
+        + anchor
+        + "</article>"
+    )
+    assert not list(linked_roles(page, ORG, URL))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Read bio",
+        "Read full bio",
+        "View bio",
+        "View full bio",
+        "Read biography",
+        "View biography",
+    ],
+)
+def test_nested_bio_action_requires_unique_local_pair(text):
+    page = f'<div><h3>Mira Levin</h3><p>Software Engineer</p><div><a href="/mira">{text}</a></div></div>'
+    assert [url for _, url in linked_roles(page, ORG, URL)] == [
+        "https://example.com/mira"
+    ]
+    for extra in (
+        "<p>Anna Wells</p>",
+        '<a href="/other">View bio</a>',
+        "<p>Former member</p>",
+    ):
+        assert not list(
+            linked_roles(page.replace("<div><a", extra + "<div><a"), ORG, URL)
+        )
+    assert not list(linked_roles(page.replace(text, "Read more"), ORG, URL))
+
+
+@pytest.mark.parametrize(
+    "decoration",
+    [
+        '<img alt="Headshot of Mira Levin">',
+        '<img alt="Leadership portrait">',
+        "<span>View Bio</span>",
+        "<span>Read more</span>",
+        "<span>Software Engineer</span><span>→</span>",
+    ],
+)
+def test_named_link_with_decorative_content(decoration):
+    name = '<a href="/people/mira"><span>Mira Levin</span>' + decoration + "</a>"
+    page = "<article><h3>Mira Levin</h3><p>Software Engineer</p>" + name + "</article>"
+    assert [u for r, u in linked_roles(page, ORG, URL)] == [
+        "https://example.com/people/mira"
+    ]
+
+
+def test_conflicting_named_link_with_extra_content():
+    page = '<article><h3>Mira Levin</h3><p>Software Engineer</p><a href="/people/mira"><span>Mira Levin</span><span>Anna Wells</span><span>View bio</span></a></article>'
+    assert not list(linked_roles(page, ORG, URL))

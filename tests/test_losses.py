@@ -180,3 +180,79 @@ def test_eligible_biographies_without_extra_fetch():
         assert result["eligible_links"] == 1 and result["roles"] == 2
         assert site.return_value.read.call_count == 1
         assert "Jane" not in json.dumps(result)
+
+
+def test_three_directory_trial(tmp_path):
+    from excerpt.companies import refresh
+    from excerpt.coverage import matched_sample
+
+    sources = ("ror", "overture", "osm")
+    roots = {source: tmp_path / source for source in sources}
+    membership = {s: {s + ".test"} for s in sources}
+    membership["osm"].add("shared.test")
+    membership["overture"].add("shared.test")
+    labels = [
+        {"domain": d, "metro": "sample", "sector": "software"}
+        for d in set.union(*membership.values())
+    ]
+    stats, selected = matched_sample(membership, labels, 1, "seed")
+    assert stats["triples"] == 1 and stats["shared"] == 1
+    plan = [PlanEntry.model_validate(r) for r in selected]
+    assert [r.source for r in plan] == list(sources)
+    for row in plan[:2]:
+        build(
+            roots[row.source],
+            row.source,
+            "2.16",
+            [
+                Listing(
+                    "https://example.test/a",
+                    "Example",
+                    "it",
+                    ["https://" + row.domain],
+                    "DE",
+                    13,
+                    52,
+                    ("synthetic",),
+                )
+            ],
+            None,
+        )
+    roots["osm"].mkdir()
+    db = qualify.connect(roots["osm"])
+    refresh(
+        db,
+        "europe/berlin",
+        "DE",
+        [("osm.test", "Example", "it", "https://example.test/a", "osm.test")],
+    )
+    db.close()
+    journal = tmp_path / "journal"
+    with patch("excerpt.qualify.PublicSite") as site:
+        site.return_value.read.return_value = '<title>Example</title><h2>Team</h2><article><h3>Jane Doe</h3><p>Software Engineer</p><a href="/bio">View profile</a></article>'
+        losses.collect(plan, roots, journal, "test")
+        records = losses.load(journal, plan, "test")
+        report = losses.summarize(plan, records, [], "test")
+        assert (
+            set(report["sources"]) == set(sources) and report["qualification_complete"]
+        )
+        assert report["overall"]["links_per_attempt"] == 1
+        assert not report["paired_staff_coverage"]
+        assert site.call_count == 3
+        with pytest.raises(ValueError):
+            losses.collect(
+                plan, roots | {"osm": roots["ror"]}, tmp_path / "wrong", "test"
+            )
+        with pytest.raises(ValueError):
+            losses.fingerprint(plan + [entry(4)], "test")
+        db = qualify.connect(roots["osm"])
+        refresh(
+            db,
+            "europe/another",
+            "DE",
+            [("ror.test", "Example", "it", "https://example.test/b", "ror.test")],
+        )
+        db.close()
+        with pytest.raises(ValueError, match="Shared"):
+            losses.collect(plan, roots, tmp_path / "duplicate", "test")
+        assert site.call_count == 3

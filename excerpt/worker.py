@@ -14,6 +14,7 @@ from .backlog import Backlog
 from .contracts import Profile, parse
 from .pipeline import Pipeline, lock
 from .resolution import apply_staff
+from .scheduling import priorities
 from .schema import (
     CompanyChannel,
     Job,
@@ -137,12 +138,20 @@ class Worker:
                 )
             )
             eligible = profiles if pending else self.sources
+            due = select(Job).where(Job.id.in_(eligible), Job.due <= now)
+            ordering = [Job.due, case(self.order, value=Job.id)]
+            if pending and self.config.adaptive_staff:
+                # Do not lock the entire window. The final claim rechecks eligibility.
+                window = db.execute(
+                    due.with_only_columns(Job.id, Job.token, Job.due, Job.last_ok)
+                    .order_by(*ordering)
+                    .limit(64)
+                ).all()
+                rank = priorities(db, window, self.sources, now)
+                if rank:
+                    ordering.insert(0, case(rank, value=Job.id, else_=len(rank)))
             job = db.scalar(
-                select(Job)
-                .where(Job.id.in_(eligible), Job.due <= now)
-                .order_by(Job.due, case(self.order, value=Job.id))
-                .limit(1)
-                .with_for_update(skip_locked=True)
+                due.order_by(*ordering).limit(1).with_for_update(skip_locked=True)
             )
             if not job:
                 return None

@@ -69,3 +69,31 @@ def test_holdout_excludes_duplicate_preferred_and_ambiguous():
     result = held_out(preferred, variants)
     assert result["sales manager"]["de"] == []
     assert benchmark(result)["overall"]["tp"] == 1
+
+
+def test_independent_occupations_and_qualification_controls():
+    from excerpt.accuracy import INDEPENDENT, OCCUPATIONS, diagnostics
+    from excerpt.staff import agrees
+
+    assert not set(INDEPENDENT.values()) & set(OCCUPATIONS.values())
+    rows = {
+        "ICT project manager": {
+            "nl": "ICT-projectmanager",
+            "pl": "kierownik projektów w zakresie technologii informacyjno-telekomunikacyjnych",
+        },
+        "data scientist": {"nl": "data scientist", "pl": "unknown"},
+    }
+    report = diagnostics(rows)
+    assert report["stages"] == {"matched": 3, "unsupported_label": 1}
+    assert report["controls_per_kind"] == 4
+    assert report["false_matches"] == dict.fromkeys(
+        ("seniority", "unit", "geography", "history"), 0
+    )
+    assert not agrees(
+        "<h1>Sample Person</h1><p>Project Manager</p>",
+        {"name": "Sample Person", "title": "ICT-projectmanager"},
+    )
+    assert not agrees(
+        "<h1>Sample Person</h1><p>Data Scientist</p>",
+        {"name": "Sample Person", "title": "Data Manager"},
+    )

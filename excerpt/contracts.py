@@ -231,6 +231,7 @@ class Source(Strict):
 class Settings(Strict):
     sources: list[Source] = Field(min_length=1)
     power: Literal["low", "balanced", "high"] = "low"
+    adaptive_staff: bool = False
     intent_connected: bool = False
     countries: set[Country] = Field(default_factory=lambda: PRIMARY.copy())
     incidental_companies: set[Key] = Field(default_factory=set)

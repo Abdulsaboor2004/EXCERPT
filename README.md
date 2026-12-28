@@ -94,6 +94,8 @@ This pilot covers selected technology sectors, English labels and up to 200 matc
 
 [Measure qualification losses and title accuracy](docs/qualification.md) with `python -m excerpt.losses` and `python -m excerpt.accuracy`. The report separates missing domains, cooldowns, access stops, employer matches, rosters and accepted people.
 
+[Field checks and setup](docs/field-checks.md) cover three-way ROR, Overture and OSM comparisons, accessible biography links, isolated JavaScript replay, independent Dutch and Polish title evaluation and the optional `adaptive_staff` scheduler. Static collection still runs without browser dependencies or API keys.
+
 [Compare employment verification](docs/trials.md) with `trial-check`, `trial-run`, `trial-report` and `trial-export`. The staff worker records opted-in attempts automatically and compares literal and translated titles on the same pages. Only aggregate results belong in public reports.
 
 The [selection and extraction checks](docs/rollout.md#selection-and-extraction-checks-on-28-december) cover nested cards, embedded team labels and a local rendering experiment. Use `python -m excerpt.compare` with saved Firecrawl v2 HTML to measure added role labels and eligible biography links separately. No browser is required for the default pipeline.

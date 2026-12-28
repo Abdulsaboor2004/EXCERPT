@@ -297,3 +297,145 @@ def test_reject_incoherent_or_mixed_campaigns():
                 "disagreements": 1,
             }
         )
+
+
+@pytest.mark.parametrize(
+    "mode,expected",
+    [
+        ("regular", "new"),
+        ("adaptive", "best"),
+        ("explore", "new"),
+        ("expired", "new"),
+        ("changed", "new"),
+        ("overdue", "new"),
+        ("suppressed", "new"),
+        ("paid", "new"),
+        ("leased", "new"),
+        ("future", "new"),
+    ],
+)
+def test_adaptive_staff_uses_only_comparable_evidence(store, mode, expected):
+    from excerpt.schema import Job, Person, TrialAttempt, TrialPerson
+
+    now = int(time.time())
+    cfg = Settings(
+        adaptive_staff=mode != "regular",
+        sources=[
+            publisher(key) | {"estimated_api_usd": 0.0} for key in ("new", "best")
+        ],
+    )
+    worker = Worker(store, cfg, lambda: now)
+    with store.transaction() as db:
+        db.add(Person(id="test:1", name="Sample Person", updated=now))
+        db.flush()
+        for i in range(3 if mode == "explore" else 2):
+            db.add(
+                TrialAttempt(
+                    id=f"sample{i}",
+                    publisher="best",
+                    domain="previous.test" if mode == "changed" else "best.test",
+                    campaign="pilot",
+                    source="ror",
+                    region="de",
+                    sector="software",
+                    started=now - (31 * 86400 if mode == "expired" else 10),
+                    status="complete",
+                    seconds=8,
+                    api_usd=1 if mode == "paid" else 0,
+                )
+            )
+            db.flush()
+            if mode != "suppressed":
+                db.add(
+                    TrialPerson(attempt=f"sample{i}", person="test:1", method="literal")
+                )
+        if mode == "overdue":
+            db.get(Job, "new").last_ok = now - 3 * 86400
+        if mode == "leased":
+            db.get(Job, "new").token = "expired"
+        if mode == "future":
+            db.get(Job, "best").due = now + 5
+    assert worker.claim().id == expected
+
+
+def test_adaptive_disabled_for_matched_collection(tmp_path):
+    from excerpt.trials import bind_plan
+
+    cfg = Settings(
+        adaptive_staff=True,
+        sources=[publisher(k) | {"trial": None} for k in ("sample", "other")],
+    )
+    assert not bind_plan(cfg, "demo", paired(tmp_path)).adaptive_staff
+
+
+def test_three_directory_cli_count(tmp_path, monkeypatch, capsys):
+    from excerpt import cli
+
+    cfg = Settings(
+        sources=[publisher(k) | {"trial": None} for k in ("sample", "other", "third")]
+    )
+    path = paired(tmp_path)
+    with path.open("a") as plan:
+        print(
+            json.dumps(
+                {
+                    "domain": "third.test",
+                    "source": "osm",
+                    "metro": "de-berlin",
+                    "sector": "software",
+                }
+            ),
+            file=plan,
+        )
+    monkeypatch.setattr(cli.Settings, "read", lambda path: cfg)
+    monkeypatch.setattr("sys.argv", ["excerpt", "trial-check", "example", str(path)])
+    cli.main()
+    assert json.loads(capsys.readouterr().out) == {"domains": 3, "triples": 1}
+
+
+def test_duplicate_acceptances_do_not_win_schedule(store):
+    from excerpt.schema import Person, TrialAttempt, TrialPerson
+
+    now = int(time.time())
+    worker = Worker(
+        store,
+        Settings(
+            adaptive_staff=True,
+            sources=[
+                publisher(k) | {"estimated_api_usd": 0.0}
+                for k in ("repeat", "distinct")
+            ],
+        ),
+        lambda: now,
+    )
+    with store.transaction() as db:
+        for i in range(2):
+            db.add(Person(id=f"test:{i}", name="Sample Person", updated=now))
+        db.flush()
+        for k in ("repeat", "distinct"):
+            for i in range(2):
+                token = f"{k}{i}"
+                db.add(
+                    TrialAttempt(
+                        id=token,
+                        publisher=k,
+                        domain=k + ".test",
+                        campaign="pilot",
+                        source="ror",
+                        region="de",
+                        sector="software",
+                        started=now - 12,
+                        status="complete",
+                        seconds=10,
+                        api_usd=0,
+                    )
+                )
+                db.flush()
+                db.add(
+                    TrialPerson(
+                        attempt=token,
+                        person="test:0" if k == "repeat" else f"test:{i}",
+                        method="literal",
+                    )
+                )
+    assert worker.claim().id == "distinct"

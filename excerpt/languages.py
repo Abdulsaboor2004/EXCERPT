@@ -75,6 +75,27 @@ CATEGORIES = {
 
 # Only whole-title equivalents. Do not drop levels, departments or geography.
 TITLES = {
+    # ESCO preferred forms. Keep full occupational qualifiers.
+    "ict project manager": (
+        "ict project manager",
+        "ict-projectmanager",
+        "kierownik projektów w zakresie technologii informacyjno-telekomunikacyjnych",
+    ),
+    "ict system analyst": (
+        "ict system analyst",
+        "systeemanalist",
+        "analityk systemów informacyjno-telekomunikacyjnych",
+    ),
+    "ict application developer": (
+        "ict application developer",
+        "twórca oprogramowania komputerowego technologii informacyjno-telekomunikacyjnych",
+    ),
+    "commercial sales representative": (
+        "commercial sales representative",
+        "commercieel vertegenwoordiger",
+        "przedstawiciel handlowy",
+    ),
+    "data scientist": ("data scientist",),
     "data engineer": (
         "dateningenieur",
         "dateningenieurin",

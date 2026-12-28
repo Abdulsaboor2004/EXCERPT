@@ -38,11 +38,16 @@ def compare(static, response, url, company):
         or meta.get("url", url) != url
     ):
         raise ValueError("Expected a successful result for the exact same page")
+    return compare_pages(static, data.get("html"), url, company, "firecrawl")
+
+
+def compare_pages(static, rendered, url, company, engine):
+    """Compare two captures in memory. Do not export names, targets or HTML."""
     result = {}
     identities = []
     linked = []
     org = {"domain": urlsplit(url).hostname, "name": company}
-    for key, page in (("static", static), ("firecrawl", data.get("html"))):
+    for key, page in (("static", static), (engine, rendered)):
         if (
             not isinstance(page, str)
             or not page.strip()
@@ -68,10 +73,10 @@ def compare(static, response, url, company):
         **result,
         "overlap_links": len(linked[0] & linked[1]),
         "static_only_links": len(linked[0] - linked[1]),
-        "firecrawl_only_links": len(linked[1] - linked[0]),
+        f"{engine}_only_links": len(linked[1] - linked[0]),
         "overlap": len(a & b),
         "static_only": len(a - b),
-        "firecrawl_only": len(b - a),
+        f"{engine}_only": len(b - a),
     }
 
 

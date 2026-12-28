@@ -6,7 +6,7 @@ Use a paired trial to compare how often reviewed employer rosters lead to accept
 
 1. Create a [matched plan](source-review.md#matched-offline-plans). Assign a fresh campaign name to each fixed plan, time window and matcher version. Keep the reviewed inputs and attribution private.
 2. Prepare a staff configuration like [the staff example](../examples/staff.toml). Each planned domain needs one reviewed staff mapping, the official roster URL, a permission note, authority and company metadata. Use stable publisher IDs and keep the normal suppression database and request schedule. A plan cannot add a new URL. The worker ignores unrelated configurations during a paired run.
-3. Validate the plan offline. The inputs must balance ROR and Overture domains within each metro, sector, country, biography budget and refresh interval. Use the same source authority for comparable evidence. Trial checks require a biography budget of 1 to 12 per publisher.
+3. Validate the plan offline. The inputs must balance ROR, Overture and optionally OSM domains within each metro, sector, country, biography budget and refresh interval. Use the same source authority for comparable evidence. Trial checks require a biography budget of 1 to 12 per publisher.
 4. Run the due checks only after review. Use the same configuration and database for the report and export. Existing cooldowns and leases remain in effect.
 
 ```sh
@@ -29,6 +29,8 @@ region = "de-berlin"
 sector = "software"
 ```
 
+See [three-directory checks and adaptive scheduling](field-checks.md) for matched triples and optional ordering of observational trials.
+
 ## Interpret the counts
 
 | Metric | Meaning |
@@ -43,7 +45,7 @@ sector = "software"
 | Additional with equivalents | Accepted people with no literal match, including abbreviations and translations. |
 | Additional with translations | Accepted people whose successful visible title comparisons all required a translation. A literal or abbreviation match elsewhere in the same cohort removes that person from this count. |
 
-The last three measures use the same fetched pages. They describe the visible title comparison on accepted observations. They are not an independent second crawl or a precision estimate. The matcher uses whole-title equivalents across ten role families. Original labels remain in the employment evidence. Different levels, units, former appointments and conflicting identities stay outside acceptance.
+The last three measures use the same fetched pages. They describe the visible title comparison on accepted observations. They are not an independent second crawl or a precision estimate. The matcher uses whole-title equivalents across 15 role families. Original labels remain in the employment evidence. Different levels, units, former appointments and conflicting identities stay outside acceptance.
 
 Each source has regional, metro/sector and largest-contributor sensitivity results. A domain present under both source labels enters the shared cohort. Accepted IDs are unioned again for the pooled report. Never add per-source unique counts. The report leaves employer match and team discovery rates unavailable because reviewed staff inputs have already passed that selection step.
 
