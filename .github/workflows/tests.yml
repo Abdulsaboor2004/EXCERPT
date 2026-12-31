@@ -1,0 +1,54 @@
+name: EXCERPT tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Python 3.12 / SQLite and PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: excerpt_test
+          POSTGRES_USER: excerpt_test
+          POSTGRES_PASSWORD: local_ci_only
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U excerpt_test -d excerpt_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install test and directory dependencies
+        run: python -m pip install -r requirements-dev.txt -r requirements-directory.txt -r requirements-bulk.txt
+      - name: Check lint and formatting
+        run: |
+          ruff check excerpt tests
+          ruff format --check excerpt tests
+      - name: Test SQLite
+        run: python -m pytest -q --tb=short
+      - name: Test PostgreSQL
+        env:
+          EXCERPT_TEST_POSTGRES: postgresql://excerpt_test:local_ci_only@127.0.0.1:5432/excerpt_test
+        run: python -m pytest -q --tb=short

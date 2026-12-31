@@ -161,10 +161,15 @@ Start with [the demo configuration](examples/demo.toml) and [the ingestion contr
 
 ## Development
 
+[EXCERPT tests](https://github.com/Abdulsaboor2004/EXCERPT/actions/workflows/tests.yml) runs on pushes and pull requests. To run it again, open **Actions → EXCERPT tests → Run workflow**, choose the branch and click **Run workflow**. The workflow runs Ruff and the synthetic tests with SQLite and a disposable PostgreSQL 16 service. It uses no collector credentials, real leads or live collection tasks.
+
+To run the SQLite checks locally with Python 3.12, use a virtual environment.
+
 ```sh
-python -m pip install -r requirements-dev.txt
-python -m pytest -q
+python -m pip install -r requirements-dev.txt -r requirements-directory.txt -r requirements-bulk.txt
+python -m pytest -q --tb=short
 ruff check excerpt tests
+ruff format --check excerpt tests
 ```
 
 Set `EXCERPT_TEST_POSTGRES` to a disposable PostgreSQL connection URL to exercise the same suite there. Tests create and drop isolated schemas. See [design and limits](docs/design.md) before planning a deployment.
