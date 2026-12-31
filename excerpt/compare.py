@@ -5,10 +5,12 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .leadership import extract, identity
+from .biographies import roster_labels
+from .discovery import host
+from .leadership import identity
 from .navigation import destination
 from .qualify import role_counts
-from .sources import MAX_PAGE
+from .sources import MAX_PAGE, challenged
 from .staff import linked_roles
 
 
@@ -46,26 +48,31 @@ def compare_pages(static, rendered, url, company, engine):
     result = {}
     identities = []
     linked = []
-    org = {"domain": urlsplit(url).hostname, "name": company}
+    org = {"domain": host(url), "name": company}
     for key, page in (("static", static), (engine, rendered)):
         if (
             not isinstance(page, str)
             or not page.strip()
             or len(page.encode()) > MAX_PAGE
-            or "captcha" in page.lower()
+            or challenged(page)
         ):
             raise ValueError("Unsupported or challenged page")
-        rows = extract(page, company, include_embedded=True)
+        rows, inline = roster_labels(page, company, include_embedded=True)
+        reasons = {}
         linked.append(
             {
                 (identity(r["name"]), identity(r["title"]), link)
-                for r, link in linked_roles(page, org, url, labels=rows)
+                for r, link in linked_roles(
+                    page, org, url, labels=rows, diagnostics=reasons
+                )
             }
         )
         identities.append({(identity(r["name"]), identity(r["title"])) for r in rows})
         result[key] = {
             "roles": len(rows),
             "eligible_links": len(linked[-1]),
+            "inline_bios": inline,
+            "link_reasons": reasons,
             "categories": role_counts(rows),
         }
     a, b = identities

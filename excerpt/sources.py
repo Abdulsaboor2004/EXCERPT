@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import socket
 import ssl
 import time
@@ -19,6 +20,18 @@ from .wikidata import WikidataRoles
 
 MAX_PAGE = 2_000_000
 AGENT = "ExcerptBot"
+
+# Conservative anti-bot interstitial markers. These stop collection; they never
+# attempt to solve or bypass a publisher's challenge.
+CHALLENGE = re.compile(
+    r"captcha|just a moment\.\.\.|checking your browser|"
+    r"verify you are human|are you a robot|attention required!\s*\|\s*cloudflare",
+    re.IGNORECASE,
+)
+
+
+def challenged(page):
+    return bool(CHALLENGE.search(page))
 
 
 class Denied(Exception):
@@ -178,7 +191,7 @@ class PublicSite:
             raise Denied("robots")
         time.sleep(self.delay)
         page = get(self.host, dest.path, self.ip)
-        if "captcha" in page.lower():
+        if challenged(page):
             raise Denied("challenge")
         return page
 

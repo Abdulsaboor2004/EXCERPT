@@ -284,3 +284,24 @@ def test_backlog_suppression(store):
         with store.transaction() as db:
             assert not db.scalar(select(RoleNeed))
         assert sites.return_value.read.call_count == 3
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "<title>Just a moment...</title><div>Checking your browser</div>",
+        "<html><body>Please verify you are human to continue</body></html>",
+        "<title>Attention Required! | Cloudflare</title>",
+        "<p>Solve the captcha below</p>",
+    ],
+)
+def test_challenge_interstitial_stops_qualification(monkeypatch, page):
+    from excerpt.losses import classify
+
+    paths = fixture(monkeypatch, {(HOST, ROBOT): OK, (HOST, "/"): page})
+    result = check(ITEM)
+    assert result["denied"] is True
+    assert result["status"] == "challenge"
+    outcome = classify(HOST, result, 0)
+    assert outcome.status == "denied" and outcome.reason == "challenge"
+    assert paths == [(HOST, ROBOT), (HOST, "/")]

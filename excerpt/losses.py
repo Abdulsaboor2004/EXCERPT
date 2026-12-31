@@ -10,11 +10,12 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, TypeAdapter, model_validator
+from pydantic import Field, PositiveInt, TypeAdapter, model_validator
 
 from . import qualify
 from .contracts import TrialLabel
 from .coverage import Host, check_directory, directory_sources, read_trials
+from .staff import LinkReason
 from .trials import PlanEntry
 
 WEEK = 7 * 86400
@@ -27,12 +28,23 @@ class Outcome(Host):
     ]
     qualified: bool = False
     labels: int = Field(default=0, ge=0)
+    inline_bios: int | None = Field(default=None, ge=0)
+    link_reasons: dict[LinkReason, PositiveInt] | None = None
     seconds: float = Field(default=0, ge=0, le=86400)
     eligible_links: int | None = Field(default=None, ge=0)
     reason: Literal["challenge", "robots", "http", "other"] | None = None
 
     @model_validator(mode="after")
     def check(self):
+        if self.link_reasons is not None and (
+            sum(self.link_reasons.values()) != self.labels
+            or self.link_reasons.get("eligible", 0) != self.eligible_links
+        ):
+            raise ValueError(
+                "Link outcomes must account for every label and eligible link"
+            )
+        if self.inline_bios is not None and self.inline_bios > self.labels:
+            raise ValueError("More inline biographies than labels")
         if self.eligible_links is not None and self.eligible_links > self.labels:
             raise ValueError("More links than candidate labels")
         if (self.status == "roster") != bool(self.labels):
@@ -87,6 +99,8 @@ def classify(domain, result, seconds):
         domain=domain,
         status=status,
         eligible_links=result.get("eligible_links"),
+        inline_bios=result.get("inline_bios"),
+        link_reasons=result.get("link_reasons"),
         reason=reason,
         qualified=result["qualified"],
         labels=result["roles"],
@@ -199,7 +213,15 @@ def summarize(plan, records, trials, campaign):
         outcomes = Counter(r.status for r in observed)
         matched = sum(r.qualified for r in observed)
         attempted = sum(r.status not in SKIPPED for r in observed)
-        eligible = [r.eligible_links for r in observed if r.status == "roster"]
+        rosters = [r for r in observed if r.status == "roster"]
+        eligible = [r.eligible_links for r in rosters]
+        inline = [r.inline_bios for r in rosters]
+        reasons = Counter()
+        for roster in rosters:
+            if roster.link_reasons is None:
+                reasons = None
+                break
+            reasons.update(roster.link_reasons)
 
         def sum_known(field):
             values = [getattr(t, field) for t in checks]
@@ -214,6 +236,8 @@ def summarize(plan, records, trials, campaign):
             if matched
             else None,
             "stop_reasons": dict(Counter(r.reason for r in observed if r.reason)),
+            "inline_bios": sum(inline) if None not in inline else None,
+            "link_reasons": dict(reasons) if reasons is not None else None,
             "eligible_links": sum(eligible) if None not in eligible else None,
             "links_per_attempt": round(sum(eligible) / attempted, 4)
             if attempted and None not in eligible

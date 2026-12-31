@@ -10,12 +10,13 @@ from urllib.parse import urlsplit
 
 from lxml import html
 
+from .biographies import roster_labels
 from .compare import compare_pages, read
+from .discovery import host as employer_domain
 from .languages import ABOUT, TEAM, fold
-from .leadership import extract
 from .navigation import destination
 from .qualify import PARKED
-from .sources import MAX_PAGE
+from .sources import MAX_PAGE, challenged
 from .staff import linked_roles
 
 
@@ -26,7 +27,7 @@ def review_reason(page, url, company):
     if (
         not page.strip()
         or len(page.encode()) > MAX_PAGE
-        or "captcha" in page.lower()
+        or challenged(page)
         or PARKED.search(page)
     ):
         return "unsupported"
@@ -49,8 +50,12 @@ def review_reason(page, url, company):
     )
     if not any(t.strip() for t in scripts):
         return "no_inline_script"
-    rows = extract(page, company, include_embedded=True)
-    if any(linked_roles(page, {"name": company, "domain": host}, url, labels=rows)):
+    rows, _ = roster_labels(page, company, include_embedded=True)
+    if any(
+        linked_roles(
+            page, {"name": company, "domain": employer_domain(url)}, url, labels=rows
+        )
+    ):
         return "already_linked"
     return "candidate"
 

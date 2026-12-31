@@ -30,8 +30,16 @@ Evaluate the revised selector against a frozen baseline on separate, matched sam
 
 [Field checks and operating instructions](field-checks.md) cover the three-directory planner, accessible profile labels, offline Playwright replay, the Dutch and Polish benchmark and opt-in staff scheduling. The current free pilot used 28 distinct employer hosts apart from the active benchmark. The last reservation file on the pilot machine is `data/phase8/reserved-all.json`. Exclude these hosts from new samples and respect publisher stops. Keep private working files out of Git.
 
-1. Check link recall on independently reviewed card layouts. The experimental parser missed 15 possible destinations recovered by the old rules on Improving. Six synthetic regression tests now pass. Recheck only after cooldown and permission review. Also check Unanet’s explicit biography links when eligible. Compare the same HTML in memory against 505e3cc and discard it. Confirm names and titles before counting any employment.
+1. Check link recall on independently reviewed card layouts. The earlier experimental parser missed 15 possible destinations recovered by the old rules on Improving. The new [offline regression checks](field-checks.md#inline-biographies-and-link-regression-checks) fix several layouts and the comparison tool’s handling of www hosts. Recheck only after cooldown and permission review. Also check Unanet’s explicit biography links when eligible. Compare the same HTML in memory against 505e3cc and discard it. Confirm names and titles before counting any employment.
 2. Expand the matched sample. Nine Berlin attempts yielded two employer matches, no rosters and no staff comparison. Keep observed access stops. Measure marginal yield and cost before enabling rendering or adaptive ordering in continuous collection.
 3. Freeze the 57 additional ESCO alternatives as evaluation data. Two matched. Before adding more equivalents, review ambiguous job scopes and obtain a separate validation sample. Maintain role levels, units and geographical scope.
 
 For a small model, request a single test and the smallest fix per turn. Inspect the diff after every turn. If a tool cannot run, record that limitation instead of assuming a pass.
+
+Conservative anti-bot interstitial detection is now shared by `sources.py`, `render.py` and `compare.py` (`challenged()`), so challenge pages stop as `challenge` instead of being parsed. The isolated biography revision passed 488 SQLite tests and both Ruff checks.
+
+## Biography handoff
+
+`biographies.py` merges same-page evidence with existing labels. `staff.py` validates profile destinations, then still requires a separate agreeing page. `qualify.py`, `compare.py` and `losses.py` expose counts for inline biographies and link outcomes. The synthetic comparison retained six established destinations, recovered 11 targeted cases and rejected all 14 negative cases. No new live yield has been measured.
+
+Next, compare both parsers on the same publisher-permitted input after the seven-day cooldown. Confirm the precise last request time for each host before fetching. Track gained and lost links, outcomes and inline counts separately. Keep only aggregate results and do not restart or modify any benchmark.

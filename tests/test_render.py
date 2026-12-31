@@ -15,6 +15,8 @@ CARD = '<article><h3>Mira Levin</h3><p>Software Engineer</p><a href="/mira">View
     [
         (SHELL + CARD, "already_linked"),
         (SHELL + "captcha", "unsupported"),
+        (SHELL + "<title>Just a moment...</title>", "unsupported"),
+        (SHELL + "verify you are human", "unsupported"),
         (SHELL + "Access denied", "unsupported"),
         (SHELL + '<input type="password">', "unsupported"),
         (SHELL + '<meta http-equiv="Refresh" content="0">', "unsupported"),
@@ -41,9 +43,10 @@ def test_offline_render_counts_only(tmp_path):
             )
             == "not_roster_page"
         )
-        run.return_value = "CAPTCHA"
-        with pytest.raises(ValueError):
-            render.evaluate(SHELL, URL, "Example", tmp_path)
+        for challenge in ("CAPTCHA", "<title>Just a moment...</title>"):
+            run.return_value = challenge
+            with pytest.raises(ValueError):
+                render.evaluate(SHELL, URL, "Example", tmp_path)
 
 
 def test_no_unsandboxed_fallback(tmp_path):

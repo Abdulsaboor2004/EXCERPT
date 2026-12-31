@@ -5,10 +5,12 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from hashlib import sha256
 from http.client import HTTPException
+from typing import Literal
 from urllib.parse import unquote, urlsplit
 
 from lxml import etree, html
 
+from .biographies import roster_labels
 from .contracts import normalize
 from .discovery import encoded
 from .languages import PROFILE_PREFIX, TITLE_PREFIX, translation
@@ -17,16 +19,27 @@ from .leadership import (
     NEGATIVE,
     PROFILE_LABELS,
     clean,
-    extract,
     identity,
     labeled_card,
     marked,
     name_ok,
     role_ok,
+    section_excluded,
     target,
 )
 from .navigation import destination
 from .sources import Denied, PublicSite, StructuredData
+
+LinkReason = Literal[
+    "embedded_only",
+    "conflicting_roles",
+    "executive_route",
+    "invalid_destination",
+    "no_attributed_link",
+    "multiple_destinations",
+    "shared_destination",
+    "eligible",
+]
 
 EXECUTIVE = re.compile(
     r"\b(?:ceos?|chief executive|acting|interim|advisory|board member)\b", re.IGNORECASE
@@ -63,20 +76,56 @@ def visible(page):
     return doc
 
 
-def profile_label(anchor, references, pairs):
+def action_name(value):
+    """A profile action can include the name, including in an accessible label."""
+    possessive = re.fullmatch(
+        r"(?:read|view) (.+?)['’]s? (?:full )?(?:bio(?:graphy)?|profile)",
+        value,
+        re.IGNORECASE,
+    )
+    if possessive:
+        return possessive[1]
+    return re.sub(
+        r"^(?:read|view) (?:the )?(?:full )?(?:bio(?:graphy)?|profile)(?: (?:of|for) |\s*[:–—-]\s*)",
+        "",
+        PROFILE_PREFIX.sub("", value),
+        flags=re.IGNORECASE,
+    )
+
+
+def _single_destination(owner, destinations):
+    # Contact actions do not compete with a profile. Keep invalid links
+    # distinct for diagnostics, but never follow them.
+    links = {
+        destinations.get(a) or a.get("href")
+        for a in owner.xpath(".//a[@href]")
+        if not a.get("href").lower().startswith(("mailto:", "tel:"))
+    }
+    return len(links) == 1
+
+
+def profile_label(anchor, references, pairs, destinations, claims):
     """Resolve visible and accessible profile labels without guessing a URL."""
     parts = [clean(t) for t in anchor.itertext() if t.strip()]
     text = " ".join(parts)
     labels = [anchor.get("aria-label", ""), *anchor.xpath(".//img/@alt")]
     if "aria-labelledby" in anchor.attrib:
         ids = anchor.get("aria-labelledby").split()
-        if len(ids) != 1 or len(references[ids[0]]) != 1:
+        if not 1 <= len(ids) <= 2 or len(set(ids)) != len(ids):
             return
-        labels.append(" ".join(references[ids[0]][0].itertext()))
+        if any(len(references[key]) != 1 for key in ids):
+            return
+        parts_by_id = [clean(" ".join(references[key][0].itertext())) for key in ids]
+        if (
+            len(ids) == 2
+            and sum(identity(t) in PROFILE_LABELS for t in parts_by_id) != 1
+        ):
+            return
+        labels.extend(parts_by_id)
     # A visible full name may precede a role, a decorative icon or an action.
     # An accessible name can corroborate it, but never replace a conflicting name.
     generic = identity(text) in PROFILE_LABELS
-    explicit_name = PROFILE_PREFIX.sub("", text)
+    explicit_name = action_name(text)
     if text and not generic and not name_ok(explicit_name):
         if not name_ok(parts[0]) or any(
             name_ok(t)
@@ -87,7 +136,9 @@ def profile_label(anchor, references, pairs):
             return
         explicit_name = parts[0]
     indirect = not text or generic
-    names = set() if indirect else {identity(explicit_name)}
+    names = claims
+    if not indirect:
+        names.add(identity(explicit_name))
     for value in labels:
         value = clean(value)
         if not value:
@@ -95,7 +146,7 @@ def profile_label(anchor, references, pairs):
         if identity(value) in PROFILE_LABELS:
             generic = True
             continue
-        label = PROFILE_PREFIX.sub("", value)
+        label = action_name(value)
         label = re.sub(
             r"^(?:headshot|photograph|photo|portrait|picture) of +",
             "",
@@ -109,7 +160,7 @@ def profile_label(anchor, references, pairs):
     if len(names) > 1 or not (names or generic):
         return
     for depth, owner in enumerate(anchor.iterancestors()):
-        if depth >= 5 or owner.tag in ("nav", "footer", "main", "body"):
+        if depth >= 5 or owner.tag in ("main", "body"):
             break
         if owner.tag not in ("article", "li", "div", "section"):
             continue
@@ -124,7 +175,7 @@ def profile_label(anchor, references, pairs):
             return
         if names and not indirect:
             return next(iter(names))
-        if len(owner.xpath(".//a[@href]")) != 1:
+        if not _single_destination(owner, destinations):
             return
         pair = labeled_card(owner) if explicit else None
         if pair is None and heading and headings[0].getparent() is owner:
@@ -153,10 +204,13 @@ def profile_label(anchor, references, pairs):
         return next(iter(names))
 
 
-def linked_roles(page, org, url, *, labels=None):
+def linked_roles(page, org, url, *, labels=None, diagnostics=None):
     """Only accept an unambiguous link inside the same card or name heading."""
     doc = visible(page)
-    rows = labels if labels is not None else extract(page, org["name"])
+    for node in doc.xpath("//nav|//footer|//*[@inert]"):
+        if node.getparent() is not None:
+            node.drop_tree()
+    rows = labels if labels is not None else roster_labels(page, org["name"])[0]
     pairs = {
         (identity(r["name"]), identity(r["title"]))
         for r in rows
@@ -166,37 +220,61 @@ def linked_roles(page, org, url, *, labels=None):
     for node in doc.xpath("//*[@id]"):
         references[node.get("id")].append(node)
     anchors = defaultdict(set)
-    for a in doc.xpath("//a[@href]"):
-        name = profile_label(a, references, pairs)
-        if not name:
+    rejected = set()
+    owners = defaultdict(set)
+    counts = diagnostics if diagnostics is not None else Counter()
+    destinations = {}
+    host = urlsplit(url).netloc
+    excluded = False
+    for anchor in doc.xpath("//h1|//h2|//h3|//a[@href]"):
+        if anchor.tag != "a":
+            excluded = section_excluded(clean(anchor.text_content()), excluded)
             continue
+        if excluded:
+            continue
+        destinations[anchor] = None
         try:
-            link = target(
-                destination(url, a.get("href"), {urlsplit(url).netloc}), org["domain"]
-            )
-            if (
-                link.rstrip("/") == url.rstrip("/")
-                or urlsplit(link).path == "/"
-                or ".." in urlsplit(link).path
-            ):
-                continue
+            link = target(destination(url, anchor.get("href"), {host}), org["domain"])
         except (ValueError, Denied):
             continue
-        anchors[name].add(link)
+        path = urlsplit(link).path
+        if link.rstrip("/") != url.rstrip("/") and path != "/" and ".." not in path:
+            destinations[anchor] = link
+
+    for anchor, link in destinations.items():
+        # A second, conflicting label still makes a shared URL ambiguous
+        # even when that label failed the card's own name check.
+        claims = set()
+        name = profile_label(anchor, references, pairs, destinations, claims)
+        if link is None:
+            if name:
+                rejected.add(name)
+            rejected.update(claims)
+            continue
+        owners[link].update(claims)
+        if name:
+            anchors[name].add(link)
+            owners[link].add(name)
     by_name = Counter(identity(i["name"]) for i in rows)
-    by_link = Counter(link for links in anchors.values() for link in links)
     for row in rows:
         name = identity(row["name"])
-        if (
-            row.get("method") == "embedded_team"
-            or by_name[name] != 1
-            or len(anchors[name]) != 1
-            or EXECUTIVE.search(row["title"])
-        ):
-            continue
-        link = next(iter(anchors[name]))
-        if by_link[link] == 1:
-            yield row, link
+        if row.get("method") == "embedded_team":
+            reason = "embedded_only"
+        elif by_name[name] != 1:
+            reason = "conflicting_roles"
+        elif EXECUTIVE.search(row["title"]):
+            reason = "executive_route"
+        elif not anchors[name]:
+            reason = "invalid_destination" if name in rejected else "no_attributed_link"
+        elif len(anchors[name]) != 1:
+            reason = "multiple_destinations"
+        elif len(owners[next(iter(anchors[name]))]) != 1:
+            reason = "shared_destination"
+        else:
+            reason = "eligible"
+        counts[reason] = counts.get(reason, 0) + 1
+        if reason == "eligible":
+            yield row, next(iter(anchors[name]))
 
 
 def agreement(page, row):
@@ -400,9 +478,13 @@ class Staff:
         self.references = {}
         self.outcomes = Counter()
         self.methods = {}
-        labels = extract(page, org["name"])
+        labels, inline = roster_labels(page, org["name"])
+        self.outcomes["inline_bios"] = inline
         self.outcomes["labels"] = len(labels)
-        roles = list(linked_roles(page, org, url, labels=labels))
+        self.link_reasons = Counter()
+        roles = list(
+            linked_roles(page, org, url, labels=labels, diagnostics=self.link_reasons)
+        )
         self.digest = roster_digest(roles)
         self.outcomes["linked"] = len(roles)
         offset = cycle * budget % max(len(roles), 1)

@@ -176,6 +176,11 @@ def embedded_team(doc, company):
 
 PROFILE_LABELS = {
     "view profile",
+    "read profile",
+    "view full profile",
+    "read full profile",
+    "view full biography",
+    "read full biography",
     "read bio",
     "read full bio",
     "view bio",
@@ -247,6 +252,20 @@ def labeled_card(node):
     ):
         return False
     return (name, title) if name_ok(name) and role_ok(title) else False
+
+
+def section_excluded(heading, previous):
+    """A person's name heading does not reset a historical section."""
+    if HISTORY.search(heading):
+        return True
+    if re.search(
+        rf"\b(?:{HEADINGS})\b|"
+        r"\b(leadership|executives?|management|our team|meet the team|team members)\b",
+        heading,
+        re.IGNORECASE,
+    ):
+        return False
+    return previous
 
 
 def extract(page, company, *, include_embedded=False):
@@ -350,15 +369,7 @@ def extract(page, company, *, include_embedded=False):
     for node in doc.iter():
         if node.tag in ("h1", "h2", "h3"):
             heading = clean(node.text_content())
-            if HISTORY.search(heading):
-                excluded = True
-            elif re.search(
-                rf"\b(?:{HEADINGS})\b|"
-                r"\b(leadership|executives?|management|our team|meet the team|team members)\b",
-                heading,
-                re.IGNORECASE,
-            ):
-                excluded = False
+            excluded = section_excluded(heading, excluded)
         if excluded:
             continue
         if node in covered:

@@ -4,11 +4,31 @@ Results below come from separate samples outside the running 24-hour benchmark. 
 
 ## Biography discovery
 
-EXCERPT reads the visible anchor, its accessible name, a single unambiguous `aria-labelledby` reference and portrait alternative text. Generic links such as “Read bio” need a unique name, role and destination inside the same card. The matcher inspects at most five ancestors. It skips conflicting identities, multiple generic destinations, off-host URLs and embedded-only labels. A subsequent biography must still agree with the roster. Link eligibility alone cannot establish employment.
+EXCERPT reads the visible anchor, its accessible name, an unambiguous `aria-labelledby` name with an optional action label and portrait alternative text. Generic links such as “Read bio” need a unique name, role and destination inside the same card. The matcher inspects at most five ancestors. It skips conflicting identities, multiple generic destinations, off-host URLs and embedded-only labels. A subsequent biography must still agree with the roster. Link eligibility alone cannot establish employment.
 
 A targeted pilot used company leadership pages separately from directory qualification. The first two batches attempted 12 unreserved sites. [InsightFinder](https://insightfinder.com/company/team/), [Forfusion](https://www.forfusion.com/team), [Causeway](https://www.causeway.com/team), [ToolsGroup](https://www.toolsgroup.com/leadership-team/), [Unanet](https://unanet.com/about/leadership) and [Cerby](https://www.cerby.com/about-us/leadership) yielded 59 labels in total. Both link matchers returned zero eligible links on that input. Four other sites returned HTTP 403 and two showed challenge markers. Unanet exposed 11 “Read bio” actions. That observation prompted a new rule for explicit biography actions, including nested controls.
 
 A separate four-site check after that change yielded zero labels at [Tealium](https://tealium.com/company/leadership/), 16 at [Improving](https://www.improving.com/company/leadership/) and two HTTP 403 responses. On the same Improving page and candidate labels, the matcher from 505e3cc found 15 possible destinations while the experimental matcher returned zero. We corrected synthetic failures involving decorated links and mixed name, title and action text. The specific cause on Improving remains unconfirmed. No raw HTML was retained and no publisher was immediately rechecked. Neither the recovered count on Improving nor the eligible count after the Unanet change is known. No live biography verification ran in these batches.
+
+### Inline biographies and link regression checks
+
+An employer can publish a biography in a disclosure, dialog or popover inside the roster. EXCERPT checks the local control, name, title and a paragraph of narrative. A linked panel must repeat its card’s name and role. Generic disclosure actions require a direct parent card. The parser drops the narrative. It makes no extra request for these controls.
+
+`inline_bios` counts roster labels with this evidence. A label can also have a separate biography URL, so adding the inline and linked counts can double count people. Only a separate page with agreeing evidence can corroborate an employment through the staff driver. Normal identity, suppression and ingestion checks still apply.
+
+Qualification and offline comparisons return `link_reasons` with one outcome per label. The counts cover eligible links, embedded-only labels, conflicting roles, executive routing, invalid destinations, unattributed links, multiple destinations and shared destinations. If any roster predates these measurements, its missing metric remains unknown in the combined loss report. No names or destination URLs appear in these counts.
+
+On 31 December 2026 we ran the same synthetic cards through three matchers. The 11 positive cases include profile actions, contact links beside a biography, two-part accessible names and equivalent relative and absolute URLs. The 14 negative cases include ambiguous identities, unsafe links and navigation. Six earlier working layouts served as controls.
+
+| Matcher | New positive cases recovered | Negative cases incorrectly linked | Earlier working layouts retained |
+|---|---:|---:|---:|
+| `505e3cc` | 0/11 | 1/14 | 2/6 |
+| `cdfe9e8` | 0/11 | 2/14 | 6/6 |
+| Revised | 11/11 | 0/14 | 6/6 |
+
+These are targeted regression cases. They cannot estimate real-world precision or recall. Separately, the comparison and replay paths now normalize the employer domain on `www` pages while still requiring the exact source host for each destination. This fixed a reproducible synthetic failure. We did not revisit Improving or Unanet during cooldown. Their live results remain unknown.
+
+Run `.venv/bin/python -m pytest -q tests/test_biographies.py tests/test_layouts.py tests/test_losses.py` for the offline checks.
 
 ## Three-directory comparison
 

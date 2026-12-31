@@ -256,3 +256,27 @@ def test_three_directory_trial(tmp_path):
         with pytest.raises(ValueError, match="Shared"):
             losses.collect(plan, roots, tmp_path / "duplicate", "test")
         assert site.call_count == 3
+
+
+def test_link_outcomes_preserve_unknowns_and_reject_untrusted_keys():
+    plan = [entry(0), entry(1)]
+    result = {
+        "qualified": True,
+        "roles": 2,
+        "eligible_links": 1,
+        "inline_bios": 1,
+        "status": "team",
+        "link_reasons": {"eligible": 1, "no_attributed_link": 1},
+    }
+    records = [losses.classify(r.domain, result, 1) for r in plan]
+    report = losses.summarize(plan, records, [], "demo")["overall"]
+    assert report["inline_bios"] == report["eligible_links"] == 2
+    assert report["link_reasons"] == {"eligible": 2, "no_attributed_link": 2}
+    for reasons in ({"eligible": 2}, {"eligible": 1}, {"eligible": 1, "untrusted": 1}):
+        with pytest.raises(ValueError):
+            losses.classify(plan[0].domain, result | {"link_reasons": reasons}, 1)
+    records[1] = losses.classify(
+        plan[1].domain, result | {"link_reasons": None, "inline_bios": None}, 1
+    )
+    report = losses.summarize(plan, records, [], "demo")["overall"]
+    assert report["link_reasons"] is report["inline_bios"] is None

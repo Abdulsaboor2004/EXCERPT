@@ -13,9 +13,9 @@ from pathlib import Path
 
 from lxml import etree
 
+from .biographies import roster_labels
 from .companies import DOMAIN, NON_COMMERCIAL, init
 from .languages import CATEGORIES, TEAM, fold
-from .leadership import extract
 from .navigation import Navigator
 from .scoring import links, page_score
 from .selection import candidates, distinctive
@@ -121,7 +121,9 @@ def check(item):
                 TEAM.fullmatch(fold(h.text_content()))
                 for h in doc.xpath("//h1|//h2|//h3")
             ):
-                rows = extract(page, employer_name(item), include_embedded=True)
+                rows, inline = roster_labels(
+                    page, employer_name(item), include_embedded=True
+                )
                 if rows:
                     embedded = sum(row["method"] == "embedded_team" for row in rows)
                     if embedded == len(rows) and depth < 2:
@@ -134,6 +136,13 @@ def check(item):
                             url = link
                             out["route"] = "navigation"
                             continue
+                    reasons = Counter()
+                    eligible = sum(
+                        1
+                        for _ in linked_roles(
+                            page, item, url, labels=rows, diagnostics=reasons
+                        )
+                    )
                     counts = role_counts(rows)
                     score, factors = page_score(doc, url, rows, counts)
                     return {
@@ -147,9 +156,9 @@ def check(item):
                         "team": url,
                         "roles": len(rows),
                         "embedded_roles": embedded,
-                        "eligible_links": sum(
-                            1 for _ in linked_roles(page, item, url, labels=rows)
-                        ),
+                        "inline_bios": inline,
+                        "eligible_links": eligible,
+                        "link_reasons": dict(reasons),
                         "categories": counts,
                     }
             if out["route"] == "sitemap":
