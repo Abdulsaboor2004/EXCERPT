@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import socket
 import sqlite3
 import time
 from collections import Counter
@@ -20,7 +21,7 @@ from .navigation import Navigator
 from .scoring import links, page_score
 from .selection import candidates, distinctive
 from .sitemaps import InvalidSitemap, discover
-from .sources import Denied, PublicSite, count_requests
+from .sources import Denied, PublicSite, count_requests, dns_error
 from .staff import linked_roles, visible
 
 PARKED = re.compile(
@@ -190,6 +191,8 @@ def check(item):
         RecursionError,
     ) as exc:
         out["status"] = type(exc).__name__
+        if isinstance(exc, socket.gaierror):
+            out["dns_error"] = dns_error(exc)
         if out["sitemap_reads"]:
             out["sitemap_outcome"] = (
                 "parse_error"

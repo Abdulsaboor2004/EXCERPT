@@ -21,7 +21,7 @@ from .leadership import (
 HIDDEN = '@hidden or @aria-hidden="true" or @inert'
 TARGETS = {"aria-controls", "popovertarget", "data-target", "data-bs-target", "href"}
 INLINE = re.compile(
-    r"""<details\b|aria-controls|popovertarget|data-(?:bs-)?target|href\s*=\s*['"]?#""",
+    r"""<h[234]\b|<details\b|aria-controls|popovertarget|data-(?:bs-)?target|href\s*=\s*['"]?#""",
     re.IGNORECASE,
 )
 
@@ -144,8 +144,60 @@ def _candidate(trigger, ids):
     return pair, method
 
 
+def _visible_pair(heading):
+    """Count adjacent, person-specific prose only within one visible card."""
+    owner = heading.getparent()
+    role = heading.getnext()
+    if (
+        owner is None
+        or owner.tag not in ("article", "div", "li", "section")
+        or role is None
+        or role.tag not in ("p", "span", "small", "h4", "h5", "strong")
+        or (heading.tail or "").strip()
+        or (role.tail or "").strip()
+        or owner.xpath(
+            f"ancestor-or-self::*[{HIDDEN} or self::dialog or self::details or @role='dialog' or @popover]"
+        )
+    ):
+        return
+    prose = role.getnext()
+    if prose is None:
+        return
+    if prose.tag == "div" and {"bio", "biography", "member-bio"}.intersection(
+        prose.classes
+    ):
+        if len(prose) != 1 or (prose.text or "").strip():
+            return
+        prose = prose[0]
+    if prose.tag != "p" or prose.xpath(".//a|.//button|.//br|.//img"):
+        return
+    name, title, narrative = (
+        clean(" ".join(el.itertext())) for el in (heading, role, prose)
+    )
+    if not (8 <= len(narrative.split()) <= 250 and name_ok(name) and role_ok(title)):
+        return
+    # A generic adjacent paragraph might describe the company or another card.
+    # Require a personal introduction or an explicit responsibility statement.
+    first = re.escape(name.split()[0])
+    if not re.match(
+        rf"(?:(?:{re.escape(name)}|{first}|she|he|they)\s+)?"
+        r"(?:leads?|manages?|builds?|designs?|develops?|directs?|oversees?|works?|"
+        r"heads?|supports?|is responsible for|speciali[sz]es? in|leitet|dirige|lidera)\b",
+        narrative,
+        re.IGNORECASE,
+    ):
+        return
+    if any(h not in (heading, role) for h in owner.xpath(".//h2|.//h3|.//h4|.//h5")):
+        return
+    if owner.xpath(
+        ".//article|.//details|.//dialog|.//*[@aria-controls]"
+    ) or not _current(owner):
+        return
+    return name, title
+
+
 def inline_pairs(page):
-    """Require a disclosure control, local ownership and narrative. Keep no prose."""
+    """Check visible cards and explicit disclosures. Keep no prose."""
     doc = html.document_fromstring(
         page.encode(), parser=html.HTMLParser(encoding="utf-8", no_network=True)
     )
@@ -159,7 +211,7 @@ def inline_pairs(page):
     controls = doc.xpath(
         '//details|//button[@aria-controls or @popovertarget or @data-bs-target or @data-target]|//a[starts-with(@href,"#")]'
     )
-    if len(controls) > 500:
+    if len(controls) > 500 or len(doc.xpath("//h2|//h3|//h4")) > 1000:
         return
     # Only directly targeted hidden panels can supply evidence. Hidden
     # descendants, including hidden names and paragraphs, remain excluded.
@@ -179,7 +231,11 @@ def inline_pairs(page):
             f"ancestor-or-self::*[{HIDDEN}]"
         ):
             excluded = section_excluded(clean(node.text_content()), excluded)
-        if node in visible_controls and not excluded:
+        if excluded:
+            continue
+        if node.tag in ("h2", "h3", "h4") and (pair := _visible_pair(node)):
+            found.append((pair, "visible_bio"))
+        if node in visible_controls:
             candidate = _candidate(node, ids)
             if candidate:
                 found.append(candidate)

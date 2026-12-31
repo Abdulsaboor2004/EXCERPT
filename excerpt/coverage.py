@@ -359,28 +359,31 @@ def compare_snapshots(ror, overture):
 
 def directory_sources(names):
     names = set(names)
-    sources = ("ror", "overture")
-    if "osm" in names:
-        sources += ("osm",)
-    if names != set(sources):
-        raise ValueError("Expected ROR and Overture, optionally with OSM")
+    sources = tuple(s for s in ("ror", "overture", "osm") if s in names)
+    if len(sources) < 2 or set(sources) != names:
+        raise ValueError(
+            "Choose two or three distinct sources from ROR, Overture and OSM"
+        )
     return sources
 
 
-def check_directory(db, source):
-    snapshot = db.execute(
+def directory_kind(db):
+    if db.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='snapshot'"
-    ).fetchone()
-    if source == "osm":
-        if not snapshot and [
-            r[0] for r in db.execute("SELECT DISTINCT attribution FROM imports")
-        ] == [ATTRIBUTION]:
-            return
-    elif snapshot and [r[0] for r in db.execute("SELECT source FROM snapshot")] == [
-        source
+    ).fetchone():
+        records = db.execute("SELECT source FROM snapshot LIMIT 2").fetchall()
+        if len(records) == 1 and records[0][0] in ("ror", "overture"):
+            return records[0][0]
+    elif [r[0] for r in db.execute("SELECT DISTINCT attribution FROM imports")] == [
+        ATTRIBUTION
     ]:
-        return
+        return "osm"
     raise ValueError("Wrong snapshot")
+
+
+def check_directory(db, source):
+    if directory_kind(db) != source:
+        raise ValueError("Wrong snapshot")
 
 
 def matched_sample(membership, labels, limit, seed):
@@ -436,12 +439,12 @@ def matched_sample(membership, labels, limit, seed):
 
 def sample_roots(roots, reviewed, limit, seed, output):
     membership = {}
-    for source, root in zip(
-        ("ror", "overture", "osm")[: len(roots)], roots, strict=True
-    ):
+    for root in roots:
         uri = (root / "companies.sqlite").resolve().as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True)) as db:
-            check_directory(db, source)
+            source = directory_kind(db)
+            if source in membership:
+                raise ValueError("Duplicate directory source")
             membership[source] = {
                 r[0] for r in db.execute("SELECT domain FROM observations")
             }
@@ -464,7 +467,7 @@ def main():
     )
     group.add_argument("--ror", type=Path)
     group.add_argument(
-        "--snapshots", type=Path, nargs=2, metavar=("ROR_ROOT", "OVERTURE_ROOT")
+        "--snapshots", type=Path, nargs=2, metavar=("FIRST_ROOT", "SECOND_ROOT")
     )
     parser.add_argument(
         "--directory",

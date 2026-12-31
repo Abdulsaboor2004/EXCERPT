@@ -141,3 +141,49 @@ A separate diagnostic used 13 fresh company sites. Its 22 GET attempts included 
 All three matchers found zero eligible biography URLs. The new parser found zero qualifying inline biographies. No linked biography was requested, no employment was corroborated and no professional was accepted. There was no measurable gain or loss in this sample. Without a reviewed set of known valid links, these counts cannot estimate recall. Seven Fly.io labels had an anchor nearby, which alone does not establish its ownership or purpose.
 
 The next useful experiment is a small, permission-reviewed set of pages known to publish same-host staff profiles. Test the resolver on a fresh control before reserving a larger directory cohort. Keep diagnostic sites separate from the directory comparison.
+
+## Berlin IT trial and profile controls
+
+On 31 December 2026 UTC we checked two separate groups. One tested whether EXCERPT could discover profiles at 100 commercial IT sites. The other tested a known staff directory outside the business sample. No paid APIs, browser rendering or CRM writes were used.
+
+### Resolver diagnosis
+
+The system resolver was active. GitHub, www.python.org and example.org resolved to public addresses. A DNS-only recheck of the 33 earlier failures returned a public answer for five recorded hostnames and seven variants with the www prefix added or removed. The sets can overlap. No website request followed those lookups. The result does not establish that the remaining domains are invalid or that a particular DNS provider is responsible.
+
+Before the trial, 15 of 50 recorded hostnames in each group resolved. We kept all 100 in the plan. Of 70 preflight misses, 15 did not end in DNS failure during collection. Five of the 30 preflight successes later had a DNS failure. A redirect can require another lookup. The observations support measuring availability per attempt rather than discarding an employer after one lookup.
+
+The resolver now retries only a temporary `EAI_AGAIN` error once, after one second. It validates every returned address before connecting. No alternate resolver or host substitution was used. The journal distinguishes temporary, no-address, other and legacy unknown errors. All 60 terminal DNS failures in this trial were no-address responses. The retry cannot correct those.
+
+### Matched commercial sample
+
+We chose 50 fresh IT businesses apiece from Overture Places and © OpenStreetMap contributors via Geofabrik. Both had sufficient Berlin IT listings for equal groups. ROR did not enter the comparison. We excluded earlier reservations, previously checked domains, duplicates and cross-directory overlaps. The two compared snapshots shared 24 hosts. Directory membership indicates a regional listing, not necessarily headquarters. This is a selected sample.
+
+We interleaved the sources with seed `it-berlin-11` and ran at most three distinct domains at once. The same host, HTTPS, robots, navigation, cooldown and page limits applied in both groups. Every job wrote a journal entry. We replayed the journal offline and checked that the report matched the collection output.
+
+| Measure | Overture | OpenStreetMap | Total |
+|---|---:|---:|---:|
+| Domains attempted | 50 | 50 | 100 |
+| DNS failures | 30 | 30 | 60 |
+| Attempts without a GET | 30 | 29 | 59 |
+| HTTPS GET attempts | 54 | 40 | 94 |
+| Access stops | 6 | 7 | 13 |
+| Other technical failures excluding DNS | 1 | 8 | 9 |
+| Completed qualification decisions | 13 | 5 | 18 |
+| Employer matches | 11 | 5 | 16 |
+| Rosters | 6 | 0 | 6 |
+| Candidate labels | 57 | 0 | 57 |
+| Qualifying inline biographies | 0 | 0 | 0 |
+| Eligible biography links | 0 | 0 | 0 |
+| Worker seconds | 147.115 | 86.090 | 233.205 |
+
+One DNS failure followed a GET. The 13 access stops comprised five challenge markers, six rejected destinations and two HTTP 403 responses. The nine remaining technical failures comprised six operating system errors, two 404 responses and one timeout. Of the 18 decisions, six found a roster, nine matched without a roster and three could not confirm the employer. One more site matched before a later stop. Worker seconds sum per-site time, so they differ from wall time.
+
+Of 57 labels, 35 had invalid destinations, 16 lacked an attributable link and six followed the separate executive route. One roster contributed 34 invalid destinations. No linked biography qualified for a request. There were no staff attempts, corroborated employments or accepted people from this sample. Overture supplied more roster labels here. These results do not establish superior employment verification yield.
+
+### Separate profile controls
+
+The [Electronic Frontier Foundation staff directory](https://www.eff.org/about/staff) provided a layout control only. It is a nonprofit and was excluded from commercial results. The [Open Source Initiative team page](https://opensource.org/about/team) encountered a transport error and the [Linux Foundation leadership page](https://www.linuxfoundation.org/about/leadership) encountered a DNS failure. These checks used five GET attempts in total, including robots and the two linked biographies.
+
+The baseline `5530f0f` and revised matcher both found 13 labels and 12 eligible links on the EFF page. One shared destination remained excluded. Both sampled biography pages repeated the name in two page titles and a single profile article. The old verifier required exactly one page heading and matched neither. The updated verifier matched both titles on the same in-memory responses. It requires a marked article with a single header name, agreeing decorative page titles, one explicit role field and the existing title and status checks. It rejects conflicting names and historical roles. These two examples guided development and do not estimate independent accuracy. No people or profiles were stored.
+
+The visible-card parser now recognizes an adjacent name, role and person-specific paragraph without a separate disclosure control. It discards the prose and never treats it as a second source. Synthetic tests cover this pattern. There was no measured live gain in inline counts. The next test needs independently reviewed commercial staff pages with confirmed same-host biography links and a separate set of visible biography cards.

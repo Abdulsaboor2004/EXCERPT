@@ -277,18 +277,73 @@ def linked_roles(page, org, url, *, labels=None, diagnostics=None):
             yield row, next(iter(anchors[name]))
 
 
-def agreement(page, row):
-    doc = visible(page)
-    headings = doc.xpath("//h1")
-    if len(headings) != 1:
-        return False
-    name = PROFILE_PREFIX.sub("", clean(" ".join(headings[0].itertext())))
-    if identity(name) != identity(row["name"]):
-        return False
-    h = headings[0]
-    prior = h.xpath("preceding::*[self::h2 or self::h3][1]")
-    if (h.tail or "").strip() or (prior and HISTORY.search(prior[0].text_content())):
-        return False
+def _profile_article(article, headings):
+    """Drupal may repeat the page title outside a single staff article."""
+    main = article.xpath("./header/h1")
+    if len(main) != 1 or not 1 <= len(headings) <= 3:
+        return
+    heading = main[0]
+    header = heading.getparent()
+    if (
+        len(article.xpath("./header")) != 1
+        or len(article.xpath(".//h1")) != 1
+        or HISTORY.search(header.text_content())
+        or NEGATIVE.search(header.text_content())
+        or article.xpath(
+            'descendant-or-self::*[@data-end-date or @itemprop="endDate" or @itemprop="worksFor" or (@data-status and @data-status!="active" and @data-status!="current")]'
+        )
+    ):
+        return
+    for copy in headings:
+        if copy is heading:
+            continue
+        if identity(copy.text_content()) != identity(heading.text_content()) or not any(
+            token == "page-title" or token.endswith("-page-title")
+            for token in copy.getparent().classes
+        ):
+            return
+    fields = [
+        node
+        for node in article.iterdescendants()
+        if isinstance(node.tag, str)
+        and (
+            node.get("itemprop") == "jobTitle"
+            or {
+                "field--name-field-profile-title",
+                "field-name-field-profile-title",
+            }.intersection(node.classes)
+        )
+    ]
+    if len(fields) != 1:
+        return
+    field = fields[0]
+    if field.xpath(
+        "ancestor::aside|ancestor::footer|ancestor::nav|.//br|.//a"
+    ) or field.xpath("ancestor::article[1]") != [article]:
+        return
+    # A title field below a different heading or a prior role is ambiguous.
+    seen_heading = False
+    for element in article.iter():
+        if element is field:
+            break
+        if element is heading:
+            seen_heading = True
+        elif seen_heading and isinstance(element.tag, str):
+            text = clean(element.text or "")
+            if element.tag in ("h2", "h3", "h4", "h5", "h6") or (
+                text
+                and (role_ok(text) or HISTORY.search(text) or NEGATIVE.search(text))
+            ):
+                return
+    if not seen_heading or (header.tail or "").strip():
+        return
+    # Multiple value wrappers may indicate simultaneous or past roles.
+    if any(len(n) > 1 for n in field.iter()):
+        return
+    return heading, field
+
+
+def _adjacent_title(h):
     title = h.getnext()
     wrapper = h.getparent()
     if (
@@ -310,8 +365,37 @@ def agreement(page, row):
         )
     ):
         if (wrapper.tail or "").strip():
-            return False
+            return None
         title = wrapper.getnext()
+    return title
+
+
+def agreement(page, row):
+    doc = visible(page)
+    headings = doc.xpath("//h1")
+    articles = [
+        a
+        for a in doc.xpath("//article")
+        if {"node--profile", "node-profile"}.intersection(a.classes)
+    ]
+    if articles:
+        if len(articles) != 1:
+            return False
+        pair = _profile_article(articles[0], headings)
+        if not pair:
+            return False
+        h, title = pair
+    else:
+        if len(headings) != 1:
+            return False
+        h = headings[0]
+        title = _adjacent_title(h)
+    name = PROFILE_PREFIX.sub("", clean(" ".join(h.itertext())))
+    if identity(name) != identity(row["name"]):
+        return False
+    prior = h.xpath("preceding::*[self::h2 or self::h3][1]")
+    if (h.tail or "").strip() or (prior and HISTORY.search(prior[0].text_content())):
+        return False
     if title is None or title.tag not in (
         "p",
         "div",

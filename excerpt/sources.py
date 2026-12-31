@@ -49,8 +49,26 @@ class Redirect(Denied):
         self.location = location
 
 
+def dns_error(exc):
+    """Report the resolver outcome without storing a name, address or message."""
+    if exc.errno == socket.EAI_AGAIN:
+        return "temporary"
+    if exc.errno in {
+        socket.EAI_NONAME,
+        getattr(socket, "EAI_NODATA", socket.EAI_NONAME),
+    }:
+        return "no_address"
+    return "other"
+
+
 def resolve(host):
-    answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    try:
+        answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        if exc.errno != socket.EAI_AGAIN:
+            raise
+        time.sleep(1)
+        answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     addresses = [ip_address(a[4][0]) for a in answers]
     if not addresses or any(
         not ip.is_global or ip.is_multicast or ip.is_unspecified or ip.is_reserved

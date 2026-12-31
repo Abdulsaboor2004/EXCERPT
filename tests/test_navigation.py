@@ -305,3 +305,52 @@ def test_challenge_interstitial_stops_qualification(monkeypatch, page):
     outcome = classify(HOST, result, 0)
     assert outcome.status == "denied" and outcome.reason == "challenge"
     assert paths == [(HOST, ROBOT), (HOST, "/")]
+
+
+def test_temporary_dns_failure_retries_once_before_pinning():
+    import socket
+
+    again = socket.gaierror(socket.EAI_AGAIN, "temporary")
+    reply = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
+    with (
+        patch(
+            "excerpt.sources.socket.getaddrinfo", side_effect=[again, reply]
+        ) as lookup,
+        patch("excerpt.sources.time.sleep") as sleep,
+    ):
+        assert sources.resolve(HOST) == "8.8.8.8"
+        assert lookup.call_count == 2
+        sleep.assert_called_once_with(1)
+    with (
+        patch(
+            "excerpt.sources.socket.getaddrinfo",
+            side_effect=[again, reply + [(2, 1, 6, "", ("127.0.0.1", 443))]],
+        ),
+        patch("excerpt.sources.time.sleep"),
+        pytest.raises(Denied, match="nonpublic"),
+    ):
+        sources.resolve(HOST)
+
+
+@pytest.mark.parametrize(
+    "temporary,reason,calls", [(True, "temporary", 2), (False, "no_address", 1)]
+)
+def test_dns_preflight_failure_never_sends_http(temporary, reason, calls):
+    import socket
+
+    from excerpt.losses import classify
+
+    error = socket.gaierror(
+        socket.EAI_AGAIN if temporary else socket.EAI_NONAME, "private detail"
+    )
+    with (
+        patch("excerpt.sources.socket.getaddrinfo", side_effect=error) as lookup,
+        patch("excerpt.sources.time.sleep"),
+        patch("excerpt.sources.HTTPSConnection") as conn,
+    ):
+        result = check(ITEM)
+        assert lookup.call_count == calls
+        conn.assert_not_called()
+    assert result["status"] == "gaierror" and result["dns_error"] == reason
+    assert "private detail" not in str(result)
+    assert classify(HOST, result, 1).dns_error == reason

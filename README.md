@@ -88,6 +88,8 @@ This pilot covers selected technology sectors, English labels and up to 200 matc
 
 ## Regional discovery, team pages and sustained testing
 
+[Compare two or three directories](docs/trials.md#two-directory-sampling-without-ror) with up to three concurrent hosts. The [100-company field report](docs/field-checks.md#berlin-it-trial-and-profile-controls) separates DNS failures, candidate labels and verified roles. EXCERPT can recognize visible inline biographies and check marked profile articles with repeated page titles. A same-page biography alone cannot verify employment.
+
 [Regional rollout and benchmark instructions](docs/rollout.md) cover the 100-entry manifest, automatic employer qualification, multilingual team-page scoring, sales and engineering checks, cross-company identity matching and the 24-hour measurement process.
 
 [Import ROR and Overture Places](docs/source-review.md#reproduce-locally) with optional DuckDB, fsspec and ijson readers. Each source gets a separate SQLite directory. Compare website coverage with `python -m excerpt.coverage --snapshots ROR_ROOT OVERTURE_ROOT`. See the [Berlin and Boston results](docs/source-review.md#ror-and-overture-pilot), [offline trial metrics](docs/source-review.md#trial-ledger), [OSM comparison](docs/source-review.md#offline-coverage-audit) and [sitemap diagnostics](docs/rollout.md#sitemap-status).

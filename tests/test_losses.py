@@ -97,7 +97,8 @@ def test_mismatched_ledgers():
     assert summary["overall"]["accepted"] == 1
 
 
-def test_collect_and_replay(tmp_path):
+@pytest.mark.parametrize("workers", [1, 2, 3])
+def test_collect_and_replay(tmp_path, workers):
     plan = [entry(0), entry(1)]
     roots = {}
     for i, row in enumerate(plan):
@@ -123,8 +124,11 @@ def test_collect_and_replay(tmp_path):
     journal = tmp_path / "checks.jsonl"
     with patch("excerpt.qualify.PublicSite") as site:
         site.return_value.read.side_effect = ["<title>No Match</title>", TimeoutError()]
-        losses.collect(plan, roots, journal, "demo")
+        with pytest.raises(ValueError, match="parallel"):
+            losses.collect(plan, roots, journal, "demo", workers=4)
+        losses.collect(plan, roots, journal, "demo", workers=workers)
         records = losses.load(journal, list(reversed(plan)), "demo")
+        assert [r.domain for r in records] == [r.domain for r in plan]
         assert {r.status for r in records} == {"unconfirmed", "failed"}
         assert site.call_count == 2
         with pytest.raises(FileExistsError):
@@ -360,3 +364,61 @@ def test_resolution_failure_before_first_get(monkeypatch):
     assert event.reason == "dns"
     assert event.status == "failed" and event.http_requests == 0
     assert "private error detail" not in str(result)
+
+
+def test_two_directory_plan_without_ror(tmp_path):
+    from excerpt.companies import refresh
+    from excerpt.coverage import read_trials, sample_roots
+
+    roots = {"overture": tmp_path / "ot", "osm": tmp_path / "os"}
+    build(
+        roots["overture"],
+        "overture",
+        "2.16",
+        [
+            Listing(
+                "https://example.test/a",
+                "Example",
+                "it",
+                ["https://brand1.test"],
+                "DE",
+                13,
+                52,
+                ("synthetic",),
+            )
+        ],
+        None,
+    )
+    roots["osm"].mkdir()
+    db = qualify.connect(roots["osm"])
+    refresh(
+        db,
+        "europe/berlin",
+        "DE",
+        [("brand0.test", "Example", "it", "https://example.test/b", "brand0.test")],
+    )
+    db.close()
+    labels = tmp_path / "labels"
+    labels.write_text(
+        "".join(
+            json.dumps(
+                {"domain": entry(i).domain, "metro": "de-berlin", "sector": "software"}
+            )
+            + "\n"
+            for i in range(2)
+        )
+    )
+    out = tmp_path / "plan"
+    assert sample_roots(list(roots.values()), labels, 1, "seed", out)["pairs"] == 1
+    plan = list(read_trials(out, PlanEntry))
+    assert [r.source for r in plan] == ["overture", "osm"]
+    with patch("excerpt.qualify.PublicSite") as site:
+        site.return_value.read.return_value = "<title>Example</title><h2>Team</h2><article><h3>Jane Fields</h3><p>Sales Director</p></article>"
+        losses.collect(plan, roots, tmp_path / "journal", "demo")
+    records = losses.load(tmp_path / "journal", plan, "demo")
+    assert site.call_count == 2
+    assert not losses.summarize(plan, records, [], "demo")["paired_staff_coverage"]
+    trials = [attempt(1), attempt(0, source="osm")]
+    assert losses.summarize(plan, records, trials, "demo")["paired_staff_coverage"]
+    with pytest.raises(ValueError):
+        sample_roots([roots["osm"]] * 2, labels, 1, "seed", None)

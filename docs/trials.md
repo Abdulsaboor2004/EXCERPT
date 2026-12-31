@@ -70,3 +70,20 @@ Each measured qualification or staff attempt counts attempted HTTPS GETs, includ
 `qualification_complete` means every planned domain was attempted. `qualification_decisions` counts the attempts that concluded with a roster, no roster or an unconfirmed employer name. Access stops and technical failures remain in the attempt denominator.
 
 Staff request counts sit in the additive `trial_traffic` table. Older rows without counts remain readable. In staff reports, `accepted_per_1000_requests` counts distinct accepted identities per thousand staff GET attempts. In a joined loss report, the denominator includes qualification and staff requests. The combined rate needs every planned domain attempted, staff coverage for every roster, known traffic and a nonzero denominator. Interrupted or unmetered attempts make the affected rate unavailable. No new request runs just to calculate these metrics.
+
+## Two directory sampling without ROR
+
+For reviewed sampling, supply any two distinct snapshot types among ROR, Overture and OpenStreetMap. EXCERPT checks snapshot metadata and Geofabrik attribution. The existing three-source mode still accepts ROR and Overture plus `--osm`. Use private copies, exclude prior reservations and review permissions before collection. The following example uses Overture and OpenStreetMap.
+
+```sh
+python -m excerpt.coverage --snapshots data/test/overture data/test/osm \
+  --reviewed data/test/labels.jsonl --per-group 50 --seed sample-11 \
+  --plan data/test/plan.jsonl
+python -m excerpt.losses collect --campaign sample-11 --plan data/test/plan.jsonl \
+  --overture data/test/overture --osm data/test/osm --workers 3 \
+  --journal data/test/journal.jsonl
+python -m excerpt.losses report --campaign sample-11 --plan data/test/plan.jsonl \
+  --journal data/test/journal.jsonl
+```
+
+Only the middle command contacts publishers. The default is one worker. Use two or three to check distinct domains concurrently. The caller writes the journal and SQLite changes in plan order. This does not change the one-worker restriction for SQLite ingestion. The collector accepts up to 100 reviewed domains in total across all groups. See the [Berlin trial](field-checks.md#berlin-it-trial-and-profile-controls).

@@ -320,3 +320,147 @@ def test_historical_section_cannot_supply_link_for_current_name():
             "https://example.test/team",
         )
     )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        PAIR + TEXT,
+        "<h3>Jane Fields</h3><h4>Software Engineer</h4>" + TEXT,
+        '<h3><a href="/jane">Jane Fields</a></h3><span>Software Engineer</span><div class="bio">'
+        + TEXT
+        + "</div>",
+        '<h3>Jane Fields</h3><p>Software Engineer</p><p itemprop="description">Jane develops reporting tools for a distributed cloud platform.</p>',
+    ],
+)
+def test_visible_inline_biography(body):
+    page = "<article>" + body + "</article>"
+    assert list(inline_pairs(page)) == [
+        {"name": "Jane Fields", "title": "Software Engineer", "method": "visible_bio"}
+    ]
+    labels, count = roster_labels(page, "Example")
+    assert count == len(labels) == 1
+    assert "distributed" not in str(labels)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        PAIR,
+        PAIR + "<p>Short snippet.</p>",
+        PAIR
+        + "<p>Subscribe to our mailing list for regular company updates today.</p>",
+        PAIR.replace("Engineer", "Engineer at Another Company") + TEXT,
+        PAIR + "<h3>Anna Wells</h3>" + TEXT,
+        PAIR
+        + "<p>Former engineer who now advises a group of international partners.</p>",
+        PAIR + "<div hidden>" + TEXT + "</div>",
+        PAIR + "<article>" + TEXT + "</article>",
+        PAIR + "<p>" + "Leads projects " * 130 + "</p>",
+        PAIR + "<p>Anna Wells leads this global team of engineers and developers.</p>",
+        PAIR
+        + '<p><a href="/offer">Leads a distributed group building software for a distributed cloud platform.</a></p>',
+        PAIR + TEXT + '<meta itemprop="endDate" content="2024">',
+    ],
+)
+def test_visible_inline_rejects_loose_prose(body):
+    assert not list(inline_pairs("<article>" + body + "</article>"))
+
+
+@pytest.mark.parametrize(
+    "wrap",
+    [
+        "<section hidden>{}</section>",
+        "<h2>Former team</h2>{}",
+        "<dialog>{}</dialog>",
+        "<template>{}</template>",
+        "<div inert>{}</div>",
+    ],
+)
+def test_visible_inline_respects_context(wrap):
+    assert not list(inline_pairs(wrap.format("<article>" + PAIR + TEXT + "</article>")))
+
+
+HEADING = '<div class="block-page-title"><h1>Jane Fields</h1></div>'
+TITLE = '<div class="field field--name-field-profile-title"><div><div>Software Engineer</div></div></div>'
+PROFILE = f'<article class="node node--profile"><header><h1>Jane Fields</h1></header><div>{TITLE}{TEXT}</div></article>'
+ROLE = {"name": "Jane Fields", "title": "Software Engineer"}
+
+
+@pytest.mark.parametrize("copies", [0, 1, 2])
+def test_profile_article_with_responsive_name_copies(copies):
+    from excerpt.staff import agreement
+
+    assert agreement(HEADING * copies + PROFILE, ROLE) == "literal"
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        HEADING.replace("Jane Fields", "Anna Wells") + PROFILE,
+        HEADING * 3 + PROFILE,
+        "<h1>Jane Fields</h1>" + PROFILE,
+        HEADING + PROFILE.replace("Jane Fields", "Anna Wells"),
+        HEADING + PROFILE.replace("Software Engineer", "Former Software Engineer"),
+        HEADING + PROFILE.replace("Software Engineer", "Senior Software Engineer"),
+        HEADING + PROFILE.replace("Software Engineer", "Software Engineer Europe"),
+        PROFILE.replace(TITLE, TITLE * 2),
+        PROFILE.replace(TITLE, "") + TITLE,
+        PROFILE.replace(TITLE, '<div itemprop="jobTitle">Sales Manager</div>' + TITLE),
+        PROFILE.replace("<header>", '<header><meta itemprop="endDate" content="2026">'),
+        PROFILE.replace("<article ", '<article data-status="alumni" '),
+        PROFILE.replace("<header>", "<header><p>Former employee</p>"),
+        PROFILE.replace(TITLE, "<aside>" + TITLE + "</aside>"),
+        PROFILE.replace(TITLE, "<div hidden>" + TITLE + "</div>"),
+        PROFILE.replace("node--profile", "unrelated"),
+        PROFILE + PROFILE,
+    ],
+)
+def test_profile_article_rejects_ambiguous_claims(page):
+    from excerpt.staff import agreement
+
+    assert not agreement(page, ROLE)
+
+
+def test_adjacent_title_wrapper_with_intervening_text():
+    from excerpt.staff import agreement
+
+    page = "<header><h1>Jane Fields</h1></header>Previous role<p>Software Engineer</p>"
+    assert not agreement(page, ROLE)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "<h2>Former team</h2>",
+        "<p>Sales Director</p>",
+        "<h2>Anna Wells</h2>",
+    ],
+)
+def test_profile_article_conflicting_role_between_heading_and_field(extra):
+    from excerpt.staff import agreement
+
+    assert not agreement(PROFILE.replace(TITLE, extra + TITLE), ROLE)
+
+
+def test_profile_article_end_to_end():
+    from types import SimpleNamespace
+
+    from excerpt.staff import Staff
+
+    source = SimpleNamespace(
+        path="https://example.test/team",
+        organization={
+            "name": "Example",
+            "domain": "example.test",
+            "id": "example",
+            "country": "US",
+        },
+    )
+    page = "<article>" + PAIR + '<a href="/jane">View full biography</a></article>'
+    with patch("excerpt.staff.PublicSite") as site:
+        site.return_value.read.side_effect = [page, HEADING * 2 + PROFILE]
+        driver = Staff(source)
+    assert driver.outcomes["checked"] == len(driver.records) == 1
+    assert list(driver.methods.values()) == ["literal"]
+    assert "distributed" not in str(driver.records)

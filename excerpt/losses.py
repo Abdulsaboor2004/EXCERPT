@@ -5,6 +5,7 @@ import json
 import os
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
 from hashlib import sha256
 from pathlib import Path
@@ -33,10 +34,15 @@ class Outcome(Host):
     link_reasons: dict[LinkReason, PositiveInt] | None = None
     seconds: float = Field(default=0, ge=0, le=86400)
     eligible_links: int | None = Field(default=None, ge=0)
+    dns_error: Literal["temporary", "no_address", "other"] | None = None
     reason: Literal["challenge", "robots", "http", "dns", "other"] | None = None
 
     @model_validator(mode="after")
     def check(self):
+        if self.dns_error is not None and (
+            self.reason != "dns" or self.status != "failed"
+        ):
+            raise ValueError("DNS detail requires a failed lookup")
         if self.link_reasons is not None and (
             sum(self.link_reasons.values()) != self.labels
             or self.link_reasons.get("eligible", 0) != self.eligible_links
@@ -70,12 +76,12 @@ def fingerprint(plan, campaign):
     ).hexdigest()
 
 
-def check_one(db, item):
-    if item["checked"] is not None and item["checked"] > time.time() - WEEK:
-        return Outcome(domain=item["domain"], status="cooldown")
-    _, result, seconds = qualify.measure(item)
-    qualify.record(db, item, result, seconds)
-    return classify(item["domain"], result, seconds)
+def _measure(item):
+    if item is None or (
+        item["checked"] is not None and item["checked"] > time.time() - WEEK
+    ):
+        return None
+    return qualify.measure(item)
 
 
 def classify(domain, result, seconds):
@@ -106,13 +112,16 @@ def classify(domain, result, seconds):
         inline_bios=result.get("inline_bios"),
         link_reasons=result.get("link_reasons"),
         reason=reason,
+        dns_error=result.get("dns_error"),
         qualified=result["qualified"],
         labels=result["roles"],
         seconds=seconds,
     )
 
 
-def collect(plan, roots, journal, campaign):
+def collect(plan, roots, journal, campaign, *, workers=1):
+    if workers not in (1, 2, 3):
+        raise ValueError("Choose 1 to 3 parallel hosts")
     digest = fingerprint(plan, campaign)
     sources = directory_sources({r.source for r in plan})
     if set(roots) != set(sources):
@@ -162,13 +171,27 @@ def collect(plan, roots, journal, campaign):
         fd = os.open(journal, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as output:
             print(digest, file=output, flush=True)
-            for row, db, item in jobs:
-                result = (
-                    check_one(db, item)
-                    if item
-                    else Outcome(domain=row.domain, status="missing")
-                )
-                print(result.model_dump_json(), file=output, flush=True)
+            # Only independent domains run together. Keep database writes and
+            # journal order on the caller thread and bound work in flight.
+            pool = (
+                stack.enter_context(ThreadPoolExecutor(max_workers=workers))
+                if workers > 1
+                else None
+            )
+            for start in range(0, len(jobs), workers):
+                batch = jobs[start : start + workers]
+                items = [job[2] for job in batch]
+                results = pool.map(_measure, items) if pool else map(_measure, items)
+                for (row, db, item), measured in zip(batch, results, strict=True):
+                    if measured is None:
+                        result = Outcome(
+                            domain=row.domain, status="cooldown" if item else "missing"
+                        )
+                    else:
+                        _, raw, seconds = measured
+                        qualify.record(db, item, raw, seconds)
+                        result = classify(row.domain, raw, seconds)
+                    print(result.model_dump_json(), file=output, flush=True)
 
 
 def load(path, plan, campaign):
@@ -273,6 +296,9 @@ def summarize(plan, records, trials, campaign):
             "rosters_per_match": round(outcomes["roster"] / matched, 4)
             if matched
             else None,
+            "dns_errors": dict(
+                Counter(r.dns_error or "unknown" for r in observed if r.reason == "dns")
+            ),
             "stop_reasons": dict(Counter(r.reason for r in observed if r.reason)),
             "inline_bios": sum(inline) if None not in inline else None,
             "link_reasons": dict(reasons) if reasons is not None else None,
@@ -323,7 +349,7 @@ def summarize(plan, records, trials, campaign):
         and total["staff_completed"] == total["rosters"],
         "paired_staff_coverage": all(
             len({v[k]["staff_completed"] for k in sources}) == 1
-            and v["ror"]["staff_completed"] > 0
+            and v[sources[0]]["staff_completed"] > 0
             for v in strata.values()
         ),
     }
@@ -332,6 +358,7 @@ def summarize(plan, records, trials, campaign):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("collect", "report"))
+    parser.add_argument("--workers", type=int, choices=(1, 2, 3), default=1)
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--journal", type=Path, required=True)
     parser.add_argument("--campaign", required=True)
@@ -340,15 +367,14 @@ def main():
     args = parser.parse_args()
     plan = list(read_trials(args.plan, PlanEntry))
     if args.action == "collect":
-        if not args.ror or not args.overture or args.trials:
-            parser.error("Collect requires both directory roots and no trials")
-        collect(
-            plan,
-            {"ror": args.ror, "overture": args.overture}
-            | ({"osm": args.osm} if args.osm else {}),
-            args.journal,
-            args.campaign,
-        )
+        roots = {
+            key: root
+            for key in ("ror", "overture", "osm")
+            if (root := getattr(args, key))
+        }
+        if len(roots) < 2 or args.trials:
+            parser.error("Collect requires at least two directory roots and no trials")
+        collect(plan, roots, args.journal, args.campaign, workers=args.workers)
     records = load(args.journal, plan, args.campaign)
     trials = read_trials(args.trials) if args.trials else []
     print(json.dumps(summarize(plan, records, trials, args.campaign), indent=2))
