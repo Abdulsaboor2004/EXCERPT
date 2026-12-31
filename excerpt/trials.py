@@ -12,7 +12,8 @@ from sqlalchemy import func, select
 
 from .contracts import Settings, TrialConfig
 from .coverage import Review, Trial, compare_trials, directory_sources, read_trials
-from .schema import TrialAttempt, TrialPerson
+from .schema import TrialAttempt, TrialPerson, TrialTraffic
+from .sources import current_requests
 
 
 class PlanEntry(Review):
@@ -87,6 +88,9 @@ def finish_trial(db, token, seconds, driver=None, accepted=None):
     row = db.get(TrialAttempt, attempt_id(token))
     if not row or row.status != "running":
         return
+    requests = current_requests()
+    if requests is not None:
+        db.add(TrialTraffic(attempt=row.id, http_requests=requests))
     row.seconds = seconds
     row.status = "failed" if driver is None else "complete"
     if driver is None:
@@ -104,16 +108,24 @@ def finish_trial(db, token, seconds, driver=None, accepted=None):
 
 def ledger(db, campaign):
     stmt = (
-        select(TrialAttempt, TrialPerson.person, TrialPerson.method)
+        select(
+            TrialAttempt,
+            TrialTraffic.http_requests,
+            TrialPerson.person,
+            TrialPerson.method,
+        )
+        .outerjoin(TrialTraffic, TrialTraffic.attempt == TrialAttempt.id)
         .outerjoin(TrialPerson, TrialPerson.attempt == TrialAttempt.id)
         .where(TrialAttempt.campaign == campaign, TrialAttempt.status != "running")
         .order_by(TrialAttempt.started, TrialAttempt.id, TrialPerson.person)
         .execution_options(yield_per=500)
     )
-    for row, group in groupby(db.execute(stmt), lambda item: item[0]):
+    for (row, requests), group in groupby(
+        db.execute(stmt), lambda item: (item[0], item[1])
+    ):
         members = {
             sha256(f"{campaign}|{person}".encode()).hexdigest(): method
-            for _, person, method in group
+            for _, _, person, method in group
             if person
         }
         yield Trial(
@@ -124,6 +136,7 @@ def ledger(db, campaign):
             region=row.region,
             sector=row.sector,
             seconds=row.seconds,
+            http_requests=requests,
             api_usd=row.api_usd,
             failed=row.status != "complete",
             interrupted=row.status == "interrupted",

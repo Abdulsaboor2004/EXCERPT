@@ -62,3 +62,11 @@ The private export includes domains and campaign-scoped pseudonymous IDs. It exc
 ```
 
 Synthetic paired runs cover agreement, disagreement, identity reuse, blocked pages, missing pages, interrupted leases, suppression and private exports. No individual records are needed to run them. A separate organization-only replay verified the ROR ZIP checksum and reproduced 10,456 hosts. A fresh [Berlin Overture query](source-review.md#ror-and-overture-pilot) returned 385 candidates from 51,101 places in 35 requests and 22,682,846 response bytes. Neither directory result measures professional yield.
+
+## Request accounting
+
+Each measured qualification or staff attempt counts attempted HTTPS GETs, including robots policies, redirects and failed sends. A DNS failure can occur before the first GET or after a redirect. The loss report records it under `stop_reasons.dns`. `attempts_without_http` counts measured attempts that issued zero GETs. The two counts can overlap.
+
+`qualification_complete` means every planned domain was attempted. `qualification_decisions` counts the attempts that concluded with a roster, no roster or an unconfirmed employer name. Access stops and technical failures remain in the attempt denominator.
+
+Staff request counts sit in the additive `trial_traffic` table. Older rows without counts remain readable. In staff reports, `accepted_per_1000_requests` counts distinct accepted identities per thousand staff GET attempts. In a joined loss report, the denominator includes qualification and staff requests. The combined rate needs every planned domain attempted, staff coverage for every roster, known traffic and a nonzero denominator. Interrupted or unmetered attempts make the affected rate unavailable. No new request runs just to calculate these metrics.

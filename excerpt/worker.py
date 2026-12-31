@@ -25,7 +25,7 @@ from .schema import (
     StaffIdentity,
     StaffProof,
 )
-from .sources import DRIVERS, Denied
+from .sources import DRIVERS, Denied, count_requests
 from .staff import Staff
 from .trials import finish_trial, start_trial
 
@@ -176,7 +176,8 @@ class Worker:
         started = int(self.clock())
         tick = time.monotonic()
         self.min_batch = BATCH[self.config.power]
-        result = self.process(job, s)
+        with count_requests():
+            result = self.process(job, s)
         if not result.get("skipped"):
             with self.store.transaction() as db:
                 db.add(

@@ -129,6 +129,7 @@ class Trial(Host):
     region: str = Field(pattern=r"^[a-z0-9_/-]{1,96}$")
     attempt_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,96}$")
     seconds: float = Field(ge=0, le=86400)
+    http_requests: int | None = Field(default=None, ge=0)
     failed: bool
     api_usd: float = Field(default=0, ge=0, le=1000000)
     employer_match: bool | None = None
@@ -218,8 +219,13 @@ def _rates(rows):
     comparable = bool(rows) and all(r.literal_ids is not None for r in rows)
     interrupted = sum(row.interrupted for row in rows)
     cost = fsum(r.api_usd for r in rows)
+    requests = total("http_requests") if not interrupted else None
     return {
         "attempts": len(rows),
+        "http_requests": requests,
+        "accepted_per_1000_requests": round(1000 * len(ids) / requests, 4)
+        if requests
+        else None,
         "interrupted": interrupted,
         "linked_observations": total("linked"),
         "biography_attempts": total("checked"),

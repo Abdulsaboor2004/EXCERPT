@@ -439,3 +439,40 @@ def test_duplicate_acceptances_do_not_win_schedule(store):
                     )
                 )
     assert worker.claim().id == "distinct"
+
+
+def test_metered_accepted_per_thousand_requests(store):
+    from excerpt.sources import current_requests
+
+    worker = Worker(store, Settings(sources=[publisher()]))
+    with (
+        patch("excerpt.sources.resolve", return_value="8.8.8.8"),
+        patch("excerpt.sources.time.sleep"),
+        patch("excerpt.sources.HTTPSConnection") as conn,
+    ):
+        response = conn.return_value.getresponse.return_value
+        response.status = 200
+        response.headers.get.return_value = "identity"
+        response.read.side_effect = [
+            b"User-agent: *\nAllow: /",
+            ROSTER.encode(),
+            BIO.encode(),
+        ]
+        assert worker.run_one()["accepted"] == 1
+        assert conn.return_value.request.call_count == 3
+    assert current_requests() is None
+    with store.transaction(False) as db:
+        stats = report(db, "pilot")["overall"]
+        assert stats["http_requests"] == 3
+        assert stats["accepted_per_1000_requests"] == 333.3333
+        row = next(ledger(db, "pilot"))
+        replay = row.model_copy(update={"attempt_id": "other"})
+        assert (
+            compare_trials([row, replay])["overall"]["accepted_per_1000_requests"]
+            == 166.6667
+        )
+        replay.http_requests = None
+        assert (
+            compare_trials([row, replay])["overall"]["accepted_per_1000_requests"]
+            is None
+        )

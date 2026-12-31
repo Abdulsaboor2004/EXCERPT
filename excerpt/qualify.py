@@ -20,7 +20,7 @@ from .navigation import Navigator
 from .scoring import links, page_score
 from .selection import candidates, distinctive
 from .sitemaps import InvalidSitemap, discover
-from .sources import Denied, PublicSite
+from .sources import Denied, PublicSite, count_requests
 from .staff import linked_roles, visible
 
 PARKED = re.compile(
@@ -215,7 +215,10 @@ def connect(root):
 
 def measure(item):
     start = time.monotonic()
-    return item, check(item), round(time.monotonic() - start, 3)
+    with count_requests() as counts:
+        result = check(item)
+    result["http_requests"] = counts["requests"]
+    return item, result, round(time.monotonic() - start, 3)
 
 
 def record(db, item, result, seconds):

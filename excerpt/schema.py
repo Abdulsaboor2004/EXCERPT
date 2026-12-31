@@ -255,3 +255,13 @@ class TrialPerson(Base):
         ForeignKey("people.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     method: M[str]
+
+
+class TrialTraffic(Base):
+    """Separate table keeps historical unmetered trials readable without ALTER."""
+
+    __tablename__ = "trial_traffic"
+    attempt: M[str] = field(
+        ForeignKey("trial_attempts.id", ondelete="CASCADE"), primary_key=True
+    )
+    http_requests: M[int]

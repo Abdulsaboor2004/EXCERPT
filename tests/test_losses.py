@@ -258,6 +258,33 @@ def test_three_directory_trial(tmp_path):
         assert site.call_count == 3
 
 
+def test_combined_requests_include_stops_and_require_complete_evidence():
+    plan = [entry(0), entry(1)]
+    records = [
+        losses.Outcome(
+            domain=plan[0].domain,
+            status="roster",
+            qualified=True,
+            labels=1,
+            eligible_links=1,
+            http_requests=4,
+        ),
+        losses.Outcome(domain=plan[1].domain, status="denied", http_requests=1),
+    ]
+    trials = [attempt(0, http_requests=3)]
+    report = losses.summarize(plan, records, trials, "demo")["overall"]
+    assert report["qualification_requests"] == 5
+    assert report["links_per_1000_qualification_requests"] == 200
+    assert report["accepted_per_1000_requests"] == 125
+    for obs, staff in ((records, []), (records[:1], trials), (records, [attempt(0)])):
+        assert (
+            losses.summarize(plan, obs, staff, "demo")["overall"][
+                "accepted_per_1000_requests"
+            ]
+            is None
+        )
+
+
 def test_link_outcomes_preserve_unknowns_and_reject_untrusted_keys():
     plan = [entry(0), entry(1)]
     result = {
@@ -280,3 +307,56 @@ def test_link_outcomes_preserve_unknowns_and_reject_untrusted_keys():
     )
     report = losses.summarize(plan, records, [], "demo")["overall"]
     assert report["link_reasons"] is report["inline_bios"] is None
+
+
+def test_dns_failures_and_zero_requests_are_distinct_from_no_roster():
+    plan = [entry(i) for i in range(4)]
+    records = [
+        losses.classify(
+            row.domain,
+            {
+                "status": status,
+                "roles": 0,
+                "qualified": status == "no_roster",
+                "denied": status == "robots",
+                "http_requests": requests,
+            },
+            0.25,
+        )
+        for row, (status, requests) in zip(
+            plan,
+            [("gaierror", 0), ("robots", 1), ("no_roster", 3), ("gaierror", 2)],
+            strict=True,
+        )
+    ]
+    report = losses.summarize(plan, records, [], "demo")
+    assert report["qualification_complete"]
+    overall = report["overall"]
+    assert overall["stop_reasons"] == {"dns": 2, "robots": 1}
+    assert overall["qualification_decisions"] == 1
+    assert overall["attempts_without_http"] == 1
+    assert overall["qualification_requests"] == 6
+    assert overall["outcomes"] == {"failed": 2, "denied": 1, "no_roster": 1}
+    assert report["sources"]["ror"]["attempts_without_http"] == 1
+    assert report["sources"]["overture"]["qualification_decisions"] == 0
+    assert overall["accepted_per_1000_requests"] is None
+    records[0].http_requests = None
+    partial = losses.summarize(plan, records, [], "demo")["overall"]
+    assert partial["qualification_requests"] is partial["attempts_without_http"] is None
+
+
+def test_resolution_failure_before_first_get(monkeypatch):
+    import socket
+
+    def unresolved(*args, **kwargs):
+        raise socket.gaierror(-2, "private error detail")
+
+    monkeypatch.setattr("excerpt.sources.resolve", unresolved)
+    item = {"name": "Example", "domain": "example.test", "hostname": "example.test"}
+    with patch("excerpt.sources.HTTPSConnection") as conn:
+        _, result, seconds = qualify.measure(item)
+        conn.assert_not_called()
+    event = losses.classify(item["domain"], result, seconds)
+    assert event.reason == "dns"
+    assert event.status == "failed" and event.http_requests == 0
+    assert "private error detail" not in str(result)

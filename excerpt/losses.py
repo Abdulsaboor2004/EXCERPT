@@ -28,11 +28,12 @@ class Outcome(Host):
     ]
     qualified: bool = False
     labels: int = Field(default=0, ge=0)
+    http_requests: int | None = Field(default=None, ge=0)
     inline_bios: int | None = Field(default=None, ge=0)
     link_reasons: dict[LinkReason, PositiveInt] | None = None
     seconds: float = Field(default=0, ge=0, le=86400)
     eligible_links: int | None = Field(default=None, ge=0)
-    reason: Literal["challenge", "robots", "http", "other"] | None = None
+    reason: Literal["challenge", "robots", "http", "dns", "other"] | None = None
 
     @model_validator(mode="after")
     def check(self):
@@ -91,6 +92,8 @@ def classify(domain, result, seconds):
             reason = "http"
             if raw not in {"HTTP 401", "HTTP 403", "HTTP 429"}:
                 status = "failed"
+        elif raw == "gaierror":
+            reason = "dns"
         elif raw in {"robots", "challenge"}:
             reason = raw
         else:
@@ -99,6 +102,7 @@ def classify(domain, result, seconds):
         domain=domain,
         status=status,
         eligible_links=result.get("eligible_links"),
+        http_requests=result.get("http_requests"),
         inline_bios=result.get("inline_bios"),
         link_reasons=result.get("link_reasons"),
         reason=reason,
@@ -227,8 +231,42 @@ def summarize(plan, records, trials, campaign):
             values = [getattr(t, field) for t in checks]
             return sum(values) if values and None not in values else None
 
+        measured = [r.http_requests for r in observed if r.status not in SKIPPED]
+        qualification_requests = (
+            sum(measured) if measured and None not in measured else None
+        )
+        staff_requests = (
+            sum_known("http_requests")
+            if not any(t.interrupted for t in checks)
+            else None
+        )
+        people = len({key for t in checks for key in t.accepted_ids})
+        combined = None
+        if (
+            attempted == len(rows)
+            and qualification_requests is not None
+            and staff_requests is not None
+            and len({t.domain for t in checks}) == outcomes["roster"]
+        ):
+            combined = qualification_requests + staff_requests
         return {
             "planned": len(rows),
+            "qualification_requests": qualification_requests,
+            "attempts_without_http": measured.count(0)
+            if qualification_requests is not None
+            else None,
+            "qualification_decisions": sum(
+                outcomes[key] for key in ("roster", "no_roster", "unconfirmed")
+            ),
+            "staff_requests": staff_requests,
+            "links_per_1000_qualification_requests": round(
+                1000 * sum(eligible) / qualification_requests, 4
+            )
+            if qualification_requests and None not in eligible
+            else None,
+            "accepted_per_1000_requests": round(1000 * people / combined, 4)
+            if combined
+            else None,
             "not_recorded": len(rows) - len(observed),
             "qualification_attempted": attempted,
             "matched_per_attempt": round(matched / attempted, 4) if attempted else None,
@@ -261,7 +299,7 @@ def summarize(plan, records, trials, campaign):
             "staff_attempted": len({t.domain for t in checks}),
             "staff_attempts": len(checks),
             "staff_completed": len({t.domain for t in checks if not t.failed}),
-            "accepted": len({key for t in checks for key in t.accepted_ids}),
+            "accepted": people,
         }
 
     groups = defaultdict(lambda: defaultdict(list))

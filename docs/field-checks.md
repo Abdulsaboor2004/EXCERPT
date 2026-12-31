@@ -102,3 +102,42 @@ To enable the experimental policy for ordinary `run` or `watch`, set `adaptive_s
 The scheduler examines the first 64 due jobs. Only free, tagged staff jobs sharing the front job’s campaign, cadence and biography budget can exchange places. The 30-day history must match publisher ID, domain, source, sector and region. Start a fresh campaign whenever the source configuration changes. A source needs two completed runs and no interrupted or paid history in that window to earn a score. The numerator counts distinct canonical people still present in completed trial records. The denominator adds 30 seconds to recorded worker time, including failed attempts. This smoothing is a starting assumption. The score measures recent coverage per worker time. A recurring person can still contribute to multiple publishers.
 
 When the recent campaign launch count modulo four is three, the oldest due job retains priority. This gives less-tested jobs a turn. Concurrent workers may observe the same campaign count. Expired leases and previously successful jobs overdue by a full interval retain their positions. Claims still enforce due times, dependency ordering and row locks. No new network requests, shorter cooldowns or changes to verification standards follow from a score. Deployment performance remains unmeasured.
+
+## Berlin technology comparison and biography checks on 31 December 2026 UTC
+
+The larger directory trial and the targeted biography checks answered different questions. Both used the parser from `5fe06e7`, local CPU, no paid APIs and no browser rendering. The two sites identified on 28 December, Improving and Unanet, remained inside the seven-day cooldown. Neither was fetched again.
+
+### Directory trial
+
+We selected 12 new technology businesses from each of the three existing Berlin-area samples, up from three per source in the 28 December published comparison. We used the existing ROR and Overture coordinates and the Geofabrik Berlin region. The sample includes hardware and software companies. It measures this particular selection of sites, not the overall quality of any directory. A directory location does not confirm an office or headquarters.
+
+Before selection we excluded prior reservations and checked domains. The planner excluded 80 shared hosts across the three snapshots. The private plan used the seed `berlin-tech-10`, interleaved the sources and applied the same navigation limits to all 36 hosts. Each attempt used a writable snapshot copy. No active collector or production database participated.
+
+| Source | Attempts | DNS failures | No HTTP request | Attempted GETs | Other stop | Worker seconds |
+|---|---:|---:|---:|---:|---|---:|
+| ROR | 12 | 11 | 11 | 2 | 1 challenge marker | 31.241 |
+| Overture Places | 12 | 11 | 11 | 1 | 1 HTTP 403 | 7.166 |
+| © OpenStreetMap contributors via Geofabrik | 12 | 11 | 10 | 3 | 1 challenge marker | 16.147 |
+| Total | 36 | 33 | 32 | 6 | 3 stops | 54.554 |
+
+DNS failures and attempts with no HTTP request overlap. One lookup failed after a GET. A challenge marker can appear in ordinary HTML. We stopped on both markers. The environment could resolve some hosts, but these observations cannot distinguish a bad directory record from a local resolver or network limitation.
+
+All 36 attempts ended before a qualification decision. No employer match, roster, staff trial or accepted professional resulted. There is no evidence here for ranking the directories. The original run counted GET attempts at the transport boundary. We checked the source, status, elapsed time and order against the private journal, then reclassified the recorded outcomes offline. That replay sent no requests.
+
+### Direct team and company pages
+
+A separate diagnostic used 13 fresh company sites. Its 22 GET attempts included robots policies. Eight pages passed the access and employer checks. We compared `505e3cc`, `cdfe9e8` and `5fe06e7` on the **same HTML and same candidate labels** in memory. This isolates link attribution from name extraction. Only aggregate counts were retained.
+
+| Readable source | Candidate labels | No attributed link | Invalid destination | Executive route |
+|---|---:|---:|---:|---:|
+| [GitLab](https://about.gitlab.com/company/team/e-group/) | 9 | 8 | 0 | 1 |
+| [Cal.com](https://cal.com/about) | 18 | 8 | 9 | 1 |
+| [Fly.io](https://fly.io/about/) | 7 | 6 | 0 | 1 |
+| [Sentry](https://sentry.io/about/), [Supabase](https://supabase.com/company), [Vercel](https://vercel.com/about), [Shopify](https://www.shopify.com/about) and [DigitalOcean](https://www.digitalocean.com/about) | 0 | 0 | 0 | 0 |
+| Total | 34 | 22 | 9 | 3 |
+
+[Grafana](https://grafana.com/about/team/) returned a 308 redirect. [Cloudflare](https://www.cloudflare.com/people/) triggered the challenge detector. [ClickHouse](https://clickhouse.com/company/our-team) had a transport error, [Cisco](https://newsroom.cisco.com/c/r/newsroom/en/us/executives.html) a DNS failure and [Oracle](https://www.oracle.com/corporate/executives/) an HTTP 403. We did not retry these stops.
+
+All three matchers found zero eligible biography URLs. The new parser found zero qualifying inline biographies. No linked biography was requested, no employment was corroborated and no professional was accepted. There was no measurable gain or loss in this sample. Without a reviewed set of known valid links, these counts cannot estimate recall. Seven Fly.io labels had an anchor nearby, which alone does not establish its ownership or purpose.
+
+The next useful experiment is a small, permission-reviewed set of pages known to publish same-host staff profiles. Test the resolver on a fresh control before reserving a larger directory cohort. Keep diagnostic sites separate from the directory comparison.

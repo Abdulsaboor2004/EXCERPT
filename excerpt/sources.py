@@ -6,6 +6,9 @@ import re
 import socket
 import ssl
 import time
+from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from http.client import HTTPSConnection
@@ -106,6 +109,25 @@ class StructuredData(HTMLParser):
                 self.objects.extend(x for x in objects if isinstance(x, dict))
 
 
+_traffic = ContextVar("excerpt_traffic", default=None)
+
+
+@contextmanager
+def count_requests():
+    """Count attempted HTTPS GETs, including robots, failures and redirects."""
+    counts = Counter()
+    token = _traffic.set(counts)
+    try:
+        yield counts
+    finally:
+        _traffic.reset(token)
+
+
+def current_requests():
+    counts = _traffic.get()
+    return None if counts is None else counts["requests"]
+
+
 def get(host, path, ip):
     # Use the validated peer address while keeping TLS certificate checks for the original hostname.
     connection = HTTPSConnection(host, timeout=10, context=ssl.create_default_context())
@@ -113,6 +135,9 @@ def get(host, path, ip):
         socket.create_connection((ip, 443), timeout)
     )
     try:
+        counts = _traffic.get()
+        if counts is not None:
+            counts["requests"] += 1
         connection.request(
             "GET", path, headers={"User-Agent": AGENT, "Accept-Encoding": "identity"}
         )
