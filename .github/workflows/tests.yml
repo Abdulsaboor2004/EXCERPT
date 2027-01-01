@@ -52,3 +52,7 @@ jobs:
         env:
           EXCERPT_TEST_POSTGRES: postgresql://excerpt_test:local_ci_only@127.0.0.1:5432/excerpt_test
         run: python -m pytest -q --tb=short
+      - name: Test optional in-memory research queue offline
+        run: |
+          python -m pip install -r requirements-research.txt
+          python -m pytest -q --tb=short tests/test_research.py

@@ -47,3 +47,7 @@ Use the latest private reservations at `data/phase11/reserved-all.json` on the p
 Next, split invalid destinations into aggregate reason codes without storing URLs. One roster supplied 34 of 35 invalid destinations. Obtain independent commercial controls with known same-host links and visible biography text. Compare matchers on the same publisher-permitted input after the seven-day cooldown. Confirm the precise last request time for each host before fetching. Track gained and lost links, outcomes and inline counts separately. Keep only aggregate results and do not restart or modify any benchmark.
 
 [GitHub Actions](../.github/workflows/tests.yml) runs lint, formatting and isolated SQLite and PostgreSQL tests on push, pull request and manual dispatch. Live collection stays separate. See [request accounting](trials.md#request-accounting) for DNS, traffic and yield fields.
+
+## On-demand company research
+
+See [research](research.md) for the isolated CLI. A live two-source run returned ten Common Crawl releases and one exact Gazette reference. Stretto returned 403. The archive query stopped at robots. Offline Playwright added one synthetic label to a comparison, with no employment writes. Directory snapshots and case references remain separate from ingestion.

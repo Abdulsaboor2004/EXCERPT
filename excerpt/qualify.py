@@ -6,6 +6,7 @@ import os
 import re
 import socket
 import sqlite3
+import subprocess
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -66,7 +67,7 @@ def employer_name(item):
     return name
 
 
-def check(item):
+def check(item, *, runtime=None):
     hostname = item["hostname"]
     home = f"https://{hostname}/"
     out = {
@@ -125,6 +126,24 @@ def check(item):
                 rows, inline = roster_labels(
                     page, employer_name(item), include_embedded=True
                 )
+                if runtime and "replay" not in out:
+                    from . import render
+
+                    try:
+                        review = render.evaluate(
+                            page, url, employer_name(item), runtime
+                        )
+                        if review["status"] == "compared":
+                            out["replay"] = review
+                    except (
+                        RuntimeError,
+                        OSError,
+                        subprocess.TimeoutExpired,
+                        ValueError,
+                        etree.Error,
+                        Denied,
+                    ):
+                        out["replay"] = {"status": "unavailable"}
                 if rows:
                     embedded = sum(row["method"] == "embedded_team" for row in rows)
                     if embedded == len(rows) and depth < 2:

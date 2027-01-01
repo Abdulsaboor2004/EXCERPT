@@ -27,6 +27,7 @@ The first demo produces **2 people, 2 companies, 3 country records, 3 employment
 | `excerpt --config examples/demo.toml --power low watch` | Poll for due sources every five seconds. Stop with Ctrl+C. |
 | `excerpt --config your.toml run` | Process currently due work and exit. Use the same config for every command on that database. |
 | `excerpt status` | Show counts, source failures, next run times and committed progress. Times are UTC epoch seconds. |
+| `excerpt research "Example PLC"` | [Company directories, official notices and scoped search links](docs/research.md). Offline unless explicitly enabled. |
 | `excerpt inspect demo:1` | Show current role, recent score factors, history, citations and missing fields. |
 | `excerpt export > data/results.jsonl` | Stream one current profile per line. Keep exports private. |
 | `excerpt suppress demo:1` | Delete that person's profile, roles, contacts, citations and personal signals. Block reimport by that ID. |

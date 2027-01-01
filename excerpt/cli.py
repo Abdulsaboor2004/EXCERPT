@@ -5,12 +5,13 @@ import json
 import multiprocessing
 import os
 import re
+import sqlite3
 import time
 from pathlib import Path
 
 from sqlalchemy import func, select
 
-from . import trials
+from . import research, trials
 from .contracts import Settings
 from .pipeline import Pipeline, fresh_proof, suppress
 from .schema import (
@@ -161,8 +162,17 @@ def main():
     find = sub.add_parser("find")
     find.add_argument("query")
     find.add_argument("--limit", type=int, default=25)
+    research.arguments(
+        sub.add_parser("research", help="Read-only public company research")
+    )
     args = arg.parse_args()
     os.umask(0o077)
+    if args.cmd == "research":
+        try:
+            emit(research.run(args))
+        except (ValueError, OSError, sqlite3.Error, RuntimeError) as exc:
+            arg.error(str(exc))
+        return 0
     cfg = Settings.read(args.config)
     if args.cmd in ("trial-check", "trial-run"):
         cfg = trials.bind_plan(cfg, args.campaign, args.plan)
