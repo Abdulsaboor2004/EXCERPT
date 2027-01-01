@@ -35,6 +35,11 @@ PORTALS = {
     "courtlistener": "www.courtlistener.com/docket/",
     "opencorporates": "opencorporates.com/companies/",
     "ror": "ror.org",
+    "brreg": "virksomhet.brreg.no",
+    "sirene": "annuaire-entreprises.data.gouv.fr",
+    "yc": "www.ycombinator.com/companies/",
+    "hub71": "www.hub71.com",
+    "company_releases": "www.prnewswire.com/news-releases/",
 }
 MAX_INDEX_BYTES = 128 * 1024**2
 

@@ -1,0 +1,7 @@
+services:
+  db:
+    ports:
+      - "127.0.0.1:55442:5432"
+    mem_limit: 512m
+    cpus: 1
+    restart: unless-stopped

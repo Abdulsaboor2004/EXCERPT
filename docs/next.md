@@ -56,6 +56,10 @@ See [research](research.md) for the isolated CLI. A live two-source run returned
 
 Use [the storage guide](storage.md) for PostgreSQL defaults and read-only snapshot migration. The demo and staff databases must remain separate. Never migrate a live benchmark. The [browser guide](renderer.md) covers static-first operation, opt-in Blood, isolated Chromium fallback and comparison metrics. Report failed tools, actual fallback paths and unverified modes explicitly. Preserve the worker caps and prioritize matching evidence over label counts.
 
-The local pilot launcher is `data/phase12/excerpt`. It starts a private local PostgreSQL cluster. Use `data/phase12/excerpt --config data/phase12/staff.toml status` to inspect the separate staff store. Its opt-in profile selects emulated Blood and deterministic Chromium rotation. No employer requests run during status. No production data has been migrated.
+The local pilot launcher is `data/phase12/excerpt`. It now connects to the Docker PostgreSQL service. The earlier native cluster has been removed after backup and restore. Use `data/phase12/excerpt --config data/phase12/staff.toml status` to inspect the separate staff store. Its opt-in profile selects emulated Blood and deterministic Chromium rotation. No employer requests run during status. No production data has been migrated.
 
 Next test Docker and the isolated CDP sidecar on a compatible CPU. Collect a publisher-approved live control for inline hydration. If the operator supplies the Hoop Interactive PDF, review its links via [the local PDF catalog reader](research.md#pdf-source-catalogs). Stretto stopped at HTTP 403. Keep protected sites and case details out of automated lead collection.
+
+## Docker pilot
+
+See [paired trial](paired.md) for real results and storage. The two private phase13 batches have already run. Reserve all fourteen hosts during cooldown. Next distinguish oversized Blood input from other runtime errors and test smaller permitted controls. Confirm the backup timer and Docker permissions before another campaign. Keep the Atlas source catalog separate from evidence.
