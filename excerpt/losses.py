@@ -131,7 +131,7 @@ def collect(plan, roots, journal, campaign, *, workers=1):
     with ExitStack() as stack:
         databases = {}
         for source, root in roots.items():
-            if not (root / "companies.sqlite").is_file():
+            if not (root / "companies.duckdb").is_file():
                 raise ValueError("Missing directory snapshot")
             db = stack.enter_context(closing(qualify.connect(root)))
             check_directory(db, source)

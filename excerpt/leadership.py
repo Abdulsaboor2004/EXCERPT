@@ -268,6 +268,59 @@ def section_excluded(heading, previous):
     return previous
 
 
+def staff_table(table):
+    """Only accept flat rosters with explicit name and position columns."""
+    if table.xpath(
+        ".//table|.//*[@rowspan or @colspan or @itemscope or @itemprop='endDate' or @itemprop='worksFor']"
+    ):
+        return
+    rows = table.xpath("./tr|./thead/tr|./tbody/tr")
+    if not 2 <= len(rows) <= 501:
+        return
+    headers = [clean(c.text_content()).casefold() for c in rows[0].xpath("./th")]
+    names = [
+        i
+        for i, h in enumerate(headers)
+        if h in {"name", "full name", "employee", "team member"}
+    ]
+    titles = [
+        i
+        for i, h in enumerate(headers)
+        if h in {"position", "job title", "title", "role"}
+    ]
+    if (
+        len(names) != 1
+        or len(titles) != 1
+        or len(headers) != len(rows[0])
+        or any(HISTORY.search(h) or NEGATIVE.search(h) for h in headers)
+    ):
+        return
+    candidates = []
+    counts = {}
+    for row in rows[1:]:
+        cells = row.xpath("./td|./th")
+        if len(cells) != len(headers) or row.xpath(
+            ".//br|.//li|.//article|.//p|.//*[@hidden or @inert]"
+        ):
+            continue
+        name, title = [
+            clean(" ".join(cells[i].itertext())) for i in (names[0], titles[0])
+        ]
+        key = identity(name)
+        counts[key] = counts.get(key, 0) + 1
+        text = " ".join(row.itertext())
+        if (
+            row.get("data-status", "current").casefold() in {"active", "current"}
+            and not row.get("data-end-date")
+            and not HISTORY.search(text)
+            and not NEGATIVE.search(text)
+        ):
+            candidates.append((name, title))
+    for name, title in candidates:
+        if counts[identity(name)] == 1:
+            yield name, title
+
+
 def extract(page, company, *, include_embedded=False):
     """Pair short labels only inside one card. Never join a name to page-wide text."""
     doc = html.fromstring(
@@ -372,6 +425,15 @@ def extract(page, company, *, include_embedded=False):
             excluded = section_excluded(heading, excluded)
         if excluded:
             continue
+        if (
+            node.tag == "table"
+            and node not in covered
+            and not node.xpath(
+                "ancestor::table|ancestor-or-self::*[@inert or @itemscope]"
+            )
+        ):
+            for name, title in staff_table(node):
+                add(name, title, "staff_table")
         if node in covered:
             if labeled.get(node):
                 add(*labeled[node], "labeled_card")

@@ -6,7 +6,6 @@ import hashlib
 import io
 import json
 import os
-import sqlite3
 from collections import Counter, defaultdict
 from contextlib import closing
 from math import fsum
@@ -14,6 +13,8 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from excerpt.snapshot import Snapshot
 
 from .companies import ATTRIBUTION, DOMAIN, business
 from .contracts import PRIMARY
@@ -310,8 +311,8 @@ def read_trials(path, model=Trial):
 
 
 def _snapshot(root, source, bounds=None):
-    uri = (root / "companies.sqlite").resolve().as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as db:
+    uri = (root / "companies.duckdb").resolve()
+    with closing(Snapshot(uri, read_only=True)) as db:
         name, release, raw = db.execute(
             "SELECT source,release,bounds FROM snapshot"
         ).fetchone()
@@ -369,7 +370,7 @@ def directory_sources(names):
 
 def directory_kind(db):
     if db.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='snapshot'"
+        "SELECT 1 FROM information_schema.tables WHERE table_name='snapshot'"
     ).fetchone():
         records = db.execute("SELECT source FROM snapshot LIMIT 2").fetchall()
         if len(records) == 1 and records[0][0] in ("ror", "overture"):
@@ -440,8 +441,8 @@ def matched_sample(membership, labels, limit, seed):
 def sample_roots(roots, reviewed, limit, seed, output):
     membership = {}
     for root in roots:
-        uri = (root / "companies.sqlite").resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as db:
+        uri = (root / "companies.duckdb").resolve()
+        with closing(Snapshot(uri, read_only=True)) as db:
             source = directory_kind(db)
             if source in membership:
                 raise ValueError("Duplicate directory source")
@@ -472,7 +473,7 @@ def main():
     parser.add_argument(
         "--directory",
         type=Path,
-        help="Offline companies.sqlite snapshot",
+        help="Offline companies.duckdb snapshot",
     )
     parser.add_argument(
         "--reviewed", type=Path, help="JSON Lines of reviewed metro and sector labels"
@@ -520,8 +521,8 @@ def main():
         return
     if not args.directory:
         parser.error("--ror requires --directory")
-    uri = args.directory.resolve().as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as db:
+    uri = args.directory.resolve()
+    with closing(Snapshot(uri, read_only=True)) as db:
         baseline = {r[0] for r in db.execute("SELECT DISTINCT domain FROM candidates")}
     print(json.dumps(audit(args.ror, baseline), indent=2))
 

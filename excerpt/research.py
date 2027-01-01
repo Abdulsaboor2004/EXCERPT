@@ -4,7 +4,6 @@ import asyncio
 import gzip
 import json
 import re
-import sqlite3
 import time
 import unicodedata
 import zlib
@@ -15,6 +14,8 @@ from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 from lxml import etree
+
+from excerpt.snapshot import Snapshot
 
 from . import qualify, sources
 from .companies import DOMAIN
@@ -78,14 +79,10 @@ def manual_search(company, domain=None):
 
 def directory(path, company, domain):
     """Read just the directory snapshot. Keep its attribution with each observation."""
-    with closing(
-        sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=ro", uri=True)
-    ) as db:
-        db.execute("PRAGMA query_only=ON")
-        db.execute("PRAGMA trusted_schema=OFF")
+    with closing(Snapshot(path.resolve(strict=True), read_only=True)) as db:
         source = directory_kind(db)
-        db.row_factory = sqlite3.Row
-        db.create_function("casefold", 1, str.casefold)
+        db.named = True
+        db.execute("CREATE TEMP MACRO casefold(n) AS replace(lower(n),'ß','ss')")
         rows = db.execute(
             """
             SELECT o.name,o.domain,o.country,o.region,o.url,i.attribution

@@ -139,7 +139,7 @@ def main():
             state["state"] = "stale"
         print(json.dumps(report(state, now)))
         return
-    if path.exists() or not (args.root / "companies.sqlite").exists():
+    if path.exists() or not (args.root / "companies.duckdb").exists():
         parser.error("Use an unused benchmark name and an existing directory")
     db = connect(args.root)
     try:

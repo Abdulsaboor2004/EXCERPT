@@ -14,10 +14,19 @@ concurrency:
 
 jobs:
   test:
-    name: Python 3.12 / SQLite and PostgreSQL
+    name: Python 3.12 / MongoDB, PostgreSQL and DuckDB
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
+      mongo:
+        image: mongo:8.0
+        ports:
+          - 127.0.0.1:27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1}).ok'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
       postgres:
         image: postgres:16
         env:
@@ -46,10 +55,9 @@ jobs:
         run: |
           ruff check excerpt tests
           ruff format --check excerpt tests
-      - name: Test SQLite
-        run: python -m pytest -q --tb=short
-      - name: Test PostgreSQL
+      - name: Test PostgreSQL and MongoDB
         env:
+          EXCERPT_TEST_LOCAL_MONGO: "1"
           EXCERPT_TEST_POSTGRES: postgresql://excerpt_test:local_ci_only@127.0.0.1:5432/excerpt_test
         run: python -m pytest -q --tb=short
       - name: Test optional in-memory research queue offline

@@ -507,3 +507,71 @@ def test_unsafe_profile_rejected(raw):
         biography_destination(
             "https://example.test/team", raw, "example.test", "example.test"
         )
+
+
+def test_unlinked_roster_uses_header_positions():
+    header = (
+        "<thead><tr><th>Department</th><th>Role</th><th>Full name</th></tr></thead>"
+    )
+    row = "<tr><td>Platform</td><td>Software Engineer</td><td>Jane Fields</td></tr>"
+
+    def labels(body, heading=header):
+        return roster_labels(
+            f"<table>{heading}<tbody>{body}</tbody></table>", "Example"
+        )
+
+    assert labels(row) == (
+        [
+            {
+                "name": "Jane Fields",
+                "title": "Software Engineer",
+                "method": "staff_table",
+            }
+        ],
+        0,
+    )
+    assert labels(row + row) == ([], 0)
+    assert labels(row.replace("Platform", "Former")) == ([], 0)
+    assert labels(row, header.replace("Role", "Interest")) == ([], 0)
+    assert labels(row.replace("<td>", '<td colspan="2">')) == ([], 0)
+
+
+@pytest.mark.parametrize(
+    "slug,role,expected",
+    [
+        ("jane-fields", "Software Engineer", 1),
+        ("jane-fields", "Sales Manager", 0),
+        ("other-fields", "Software Engineer", 0),
+    ],
+)
+def test_unlinked_requires_independent_bio(slug, role, expected):
+    from types import SimpleNamespace
+
+    from excerpt.staff import Staff
+
+    base = "https://example.test/"
+    source = SimpleNamespace(
+        path=base + "team",
+        organization={
+            "country": "US",
+            "id": "example",
+            "name": "Example",
+            "domain": "example.test",
+            "max_bios": 2,
+            "profile_sitemap": True,
+        },
+    )
+    xml = f"<urlset><url><loc>{base}staff/{slug}</loc></url><url><loc>https://other.test/staff/jane-fields</loc></url></urlset>"
+    with patch("excerpt.staff.PublicSite") as site:
+        site.return_value.robots.sitemaps = [base + "sitemap.xml"]
+        site.return_value.read.side_effect = [
+            "<article>" + PAIR + "</article>",
+            xml,
+            f"<h1>Jane Fields</h1><p>{role}</p>",
+        ]
+        driver = Staff(source)
+        assert len(driver.records) == expected
+        assert site.return_value.read.call_count == (3 if slug == "jane-fields" else 2)
+        source.organization["max_bios"] = 1
+        site.return_value.read.side_effect = ["<article>" + PAIR + "</article>"]
+        assert not Staff(source).records

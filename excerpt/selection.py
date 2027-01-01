@@ -57,7 +57,24 @@ def affinity(name, domain):
 
 def candidates(db, limit, now):
     """Blend sector and local results and interleave regions. Retain one job per host."""
-    db.create_function("affinity", 2, affinity, deterministic=True)
+    # Native expressions avoid per-row Python calls during directory ranking.
+    db.execute(
+        """
+    CREATE OR REPLACE TEMP MACRO brand_words(n) AS
+    list_filter(regexp_extract_all(strip_accents(replace(replace(lower(n),'ł','l'),'ß','ss')), '[a-z0-9]+'),
+        lambda w: length(w)>1 AND w NOT IN ("""
+        + ",".join(repr(w) for w in sorted(GENERIC))
+        + """));
+    CREATE OR REPLACE TEMP MACRO host_parts(d) AS
+        list_transform(string_split(d,'.')[:-2],lambda part: regexp_replace(part,'[^a-z0-9]','','g'));
+    CREATE OR REPLACE TEMP MACRO affinity(n,d) AS
+        CASE WHEN length(array_to_string(brand_words(n),''))<3 THEN -25
+        WHEN list_contains(host_parts(d),array_to_string(brand_words(n),'')) THEN 25
+        WHEN len(list_filter(brand_words(n), lambda w: length(w)>=4 AND
+            len(list_filter(host_parts(d), lambda part: contains(part,w)))>0))>0 THEN 12
+        ELSE 0 END;
+    """
+    )
     rows = db.execute(
         """
         WITH recent AS (
@@ -67,15 +84,15 @@ def candidates(db, limit, now):
                  ELSE 4 END AS units,
             CASE WHEN q.team IS NOT NULL AND json_valid(q.details)
                       AND json_extract(q.details,'$.eligible_links')>0 THEN 12 ELSE 0 END AS link_points
-          FROM qualification q WHERE q.checked BETWEEN :month AND :now
+          FROM qualification q WHERE q.checked BETWEEN $month AND $now
         ), observed AS (
           SELECT c.sector,c.country,r.units
           FROM recent r JOIN candidates c USING(domain,country,region,name)
         ), outcomes AS (
-          SELECT sector,min(20,50*sum(units)/(4*(count(*)+8))) AS points
+          SELECT sector,least(20,50*sum(units)//(4*(count(*)+8))) AS points
           FROM observed GROUP BY sector HAVING count(*)>=8
         ), markets AS (
-          SELECT sector,country,min(20,50*sum(units)/(4*(count(*)+8))) AS points
+          SELECT sector,country,least(20,50*sum(units)//(4*(count(*)+8))) AS points
           FROM observed GROUP BY sector,country HAVING count(*)>=8
         ), eligible AS (
           SELECT c.*,o.hostname,
@@ -84,7 +101,7 @@ def candidates(db, limit, now):
                     'management_consultancy','architect','accountant') THEN 15
                  ELSE 5 END AS sector_points,
             affinity(c.name,c.domain) AS brand_points,
-            coalesce((h.points+m.points)/2,h.points,0) AS history_points,
+            coalesce((h.points+m.points)//2,h.points,0) AS history_points,
             CASE r.units WHEN 4 THEN 15 WHEN 1 THEN -3 ELSE 0 END AS previous_points,
             coalesce(r.link_points,0) AS link_points
           FROM candidates c JOIN origins o USING(domain,region)
@@ -92,7 +109,7 @@ def candidates(db, limit, now):
           LEFT JOIN qualification q ON c.domain=q.domain
           LEFT JOIN outcomes h ON c.sector=h.sector
           LEFT JOIN markets m ON c.sector=m.sector AND c.country=m.country
-          WHERE q.checked IS NULL OR q.checked <= :week
+          WHERE q.checked IS NULL OR q.checked <= $week
         ), scored AS (
           SELECT *,sector_points+brand_points+history_points+previous_points+link_points AS priority FROM eligible
         ), unique_hosts AS (
@@ -102,7 +119,7 @@ def candidates(db, limit, now):
           SELECT *,row_number() OVER(PARTITION BY region ORDER BY priority DESC,domain) AS within_region
           FROM unique_hosts WHERE first_host=1
         )
-        SELECT * FROM ranked ORDER BY within_region,priority DESC,region LIMIT :count
+        SELECT * FROM ranked ORDER BY within_region,priority DESC,region LIMIT $count
         """,
         {
             "now": now,

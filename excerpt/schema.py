@@ -2,7 +2,7 @@
 
 from contextlib import contextmanager
 
-from sqlalchemy import ForeignKey, Index, create_engine, event
+from sqlalchemy import ForeignKey, Index, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session
 from sqlalchemy.orm import Mapped as M
 from sqlalchemy.orm import mapped_column as field
@@ -126,23 +126,13 @@ class Store:
         if url.startswith("postgresql://"):
             url = url.replace("postgresql://", "postgresql+psycopg://", 1)
         self.engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
-        self.local = self.engine.dialect.name == "sqlite"
-        if self.local:
-
-            @event.listens_for(self.engine, "connect")
-            def configure(db, _):
-                db.execute("PRAGMA foreign_keys=ON")
-                db.execute("PRAGMA busy_timeout=15000")
-                db.execute("PRAGMA journal_mode=WAL")
-        elif self.engine.dialect.name != "postgresql":
-            raise ValueError("Choose SQLite or PostgreSQL")
+        if self.engine.dialect.name != "postgresql":
+            raise ValueError("The transactional store requires PostgreSQL")
         Base.metadata.create_all(self.engine)
 
     @contextmanager
     def transaction(self, write=True):
         with Session(self.engine, expire_on_commit=False) as db, db.begin():
-            if self.local and write:
-                db.connection().exec_driver_sql("BEGIN IMMEDIATE")
             yield db
 
 

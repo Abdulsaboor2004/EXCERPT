@@ -225,7 +225,7 @@ def biography_destination(url, raw, host, domain):
     return target(destination(url, raw, {host}), domain)
 
 
-def linked_roles(page, org, url, *, labels=None, diagnostics=None):
+def linked_roles(page, org, url, *, labels=None, diagnostics=None, unlinked=None):
     """Only accept an unambiguous link inside the same card or name heading."""
     doc = visible(page)
     for node in doc.xpath("//nav|//footer|//*[@inert]"):
@@ -294,6 +294,8 @@ def linked_roles(page, org, url, *, labels=None, diagnostics=None):
         else:
             reason = "eligible"
         counts[reason] = counts.get(reason, 0) + 1
+        if reason == "no_attributed_link" and unlinked is not None:
+            unlinked.append(row)
         if reason == "eligible":
             yield row, next(iter(anchors[name]))
 
@@ -569,6 +571,39 @@ def roster_digest(roles):
     return sha256(encoded(labels)).hexdigest() if len(labels) >= 5 else None
 
 
+def sitemap_roles(site, org, url, rows, labels, outcomes):
+    """The slug locates a possible page. Only the normal biography check can prove a role."""
+    from .languages import fold
+    from .sitemaps import choose, parse
+
+    addr = choose(site.robots.sitemaps, url, {url}, xml=True)
+    if not addr:
+        return
+    outcomes["profile_map_reads"] += 1
+    index, values = parse(site.read(addr))
+    if index:
+        return
+    counts = Counter(fold(label["name"]) for label in labels)
+    links = defaultdict(set)
+    for raw in values:
+        if not raw.startswith("https://"):
+            continue
+        try:
+            link = biography_destination(url, raw, urlsplit(url).netloc, org["domain"])
+        except (Denied, ValueError):
+            continue
+        match = re.fullmatch(
+            r"/(?:people|staff|team|leadership|bios?)/([a-zA-Z-]+)(?:[.]html)?/?",
+            urlsplit(link).path,
+        )
+        if match and link.rstrip("/") != url.rstrip("/"):
+            links[fold(match[1])].add(link)
+    for row in rows:
+        name = fold(row["name"])
+        if counts[name] == 1 and len(links[name]) == 1:
+            yield row, next(iter(links[name]))
+
+
 class Staff:
     def __init__(self, source, cycle=0, backlog=None, *, renderer=None):
         org = source.organization
@@ -599,9 +634,26 @@ class Staff:
         self.outcomes["inline_bios"] = inline
         self.outcomes["labels"] = len(labels)
         self.link_reasons = Counter()
+        unlinked = []
         roles = list(
-            linked_roles(page, org, url, labels=labels, diagnostics=self.link_reasons)
+            linked_roles(
+                page,
+                org,
+                url,
+                labels=labels,
+                diagnostics=self.link_reasons,
+                unlinked=unlinked,
+            )
         )
+        if (
+            org.get("profile_sitemap") is True
+            and unlinked
+            and not roles
+            and budget >= 2
+        ):
+            roles.extend(sitemap_roles(site, org, url, unlinked, labels, self.outcomes))
+            budget -= self.outcomes["profile_map_reads"]
+            self.outcomes["profile_map_matches"] = len(roles)
         self.digest = roster_digest(roles)
         self.outcomes["linked"] = len(roles)
         offset = cycle * budget % max(len(roles), 1)

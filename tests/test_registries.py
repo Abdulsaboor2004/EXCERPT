@@ -53,9 +53,8 @@ def test_sirene(tmp_path, store):
         )
     rows = list(collect("sirene", path, 10))
     assert len(rows) == 1 and rows[0][2] == "Example" and rows[0][3] is None
-    if not store.local:
-        with store.engine.begin() as con:
-            db = con.connection.driver_connection
-            assert persist(db, iter(rows), "2026-03-01") == 1
-            assert persist(db, iter(rows), "2026-02-01") == 0
-            assert con.scalar(text("SELECT count(*) FROM registry_candidates")) == 1
+    with store.engine.begin() as con:
+        db = con.connection.driver_connection
+        assert persist(db, iter(rows), "2026-03-01") == 1
+        assert persist(db, iter(rows), "2026-02-01") == 0
+        assert con.scalar(text("SELECT count(*) FROM registry_candidates")) == 1

@@ -1,9 +1,9 @@
 import io
 import json
-import sqlite3
 from unittest.mock import Mock
 
 import pytest
+from duckdb import connect as Snapshot
 
 duckdb = pytest.importorskip("duckdb")
 pytest.importorskip("fsspec")
@@ -51,7 +51,7 @@ def test_local_projection_and_planning(tmp_path, monkeypatch, capsys):
     directory.main()
     report = json.loads(capsys.readouterr().out)
     assert report["scanned"] == report["candidates"] == 1
-    with sqlite3.connect(tmp_path / "companies.sqlite") as db:
+    with Snapshot(tmp_path / "companies.duckdb") as db:
         sector, credit, url = db.execute(
             "SELECT sector,attribution,url FROM candidates JOIN imports USING(region)"
         ).fetchone()

@@ -4,11 +4,12 @@ import argparse
 import json
 import os
 import shutil
-import sqlite3
 import time
 from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
+
+from excerpt.snapshot import Snapshot
 
 from .companies import ATTRIBUTION, PRIMARY, REGION, download, init, osm_rows, refresh
 
@@ -42,7 +43,7 @@ def run(root, entries, total, per_file, reserve):
         nonlocal remaining
         remaining -= amount
 
-    db = sqlite3.connect(root / "companies.sqlite", timeout=30)
+    db = Snapshot(root / "companies.duckdb")
     try:
         init(db)
         for country, region in entries:

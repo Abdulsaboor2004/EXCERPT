@@ -1,10 +1,10 @@
 import asyncio
 import gzip
 import json
-import sqlite3
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from duckdb import connect as Snapshot
 from lxml import etree
 
 from excerpt import cli, companies, qualify, render, research, sources
@@ -19,8 +19,8 @@ def feed(*entries):
 
 
 def test_local_only(monkeypatch, tmp_path, capsys):
-    path = tmp_path / "directory.sqlite"
-    with sqlite3.connect(path) as db:
+    path = tmp_path / "directory.duckdb"
+    with Snapshot(path) as db:
         companies.init(db)
         db.execute(
             "INSERT INTO imports VALUES('us/wa',1,1,?)", (companies.ATTRIBUTION,)

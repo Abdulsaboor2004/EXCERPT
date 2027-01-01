@@ -1,6 +1,6 @@
-# PostgreSQL lead store
+# Storage and US imports
 
-The CLI uses PostgreSQL by default. EXCERPT stores normalized professionals, employment history, time-limited evidence, signals, queues and suppression entries together. PostgreSQL supports the foreign keys, transactions and concurrent worker leases these updates need. A document store or graph service would add another copy to synchronize. Neither is required.
+MongoDB stores US company observations, pending enrichment and a private view of corroborated employment. PostgreSQL retains transactional evidence, identity resolution, suppression and worker leases. DuckDB holds rebuildable regional snapshots. Rebuild these from source files in fresh roots. Do not rename an older database or mix snapshot formats. No historical data is migrated automatically.
 
 ## Native installation
 
@@ -18,18 +18,33 @@ Set `EXCERPT_DATABASE_URL` to select an existing dedicated database instead. A v
 
 ## Compose
 
-Set a private `EXCERPT_POSTGRES_PASSWORD` environment variable before first boot, then run `docker compose up -d --build`. The worker waits for a healthy PostgreSQL 16 instance. The database uses a named volume and publishes no port. Run `docker compose exec worker python -m excerpt status` to check the demo. The sample is for local development. Previously created SQLite volumes remain untouched.
+Set a private `EXCERPT_POSTGRES_PASSWORD` environment variable before first boot, then run `docker compose up -d --build`. The worker waits for a healthy PostgreSQL 16 instance. The database uses a named volume and publishes no port. Run `docker compose exec worker python -m excerpt status` to check the demo. The sample is for local development.
 
-## Import an existing snapshot
+## US imports
 
-Stop writers and create a consistent SQLite backup using SQLite's backup command. Include outstanding WAL changes. Never copy a live database file by itself. Use an empty PostgreSQL database reserved for this import.
+Set `EXCERPT_MONGODB_URI` privately in the worker environment. Use a separate MongoDB deployment per installation with access limited to the `excerpt` database. The Atlas chat connection does not set this variable. Never paste a URI into a ticket, command argument or commit.
 
 ```sh
-sqlite3 data/staff.sqlite ".backup 'data/staff-backup.sqlite'"
-EXCERPT_DATABASE_URL=postgresql:///empty_staff python -m excerpt.migrate data/staff-backup.sqlite
-EXCERPT_DATABASE_URL=postgresql:///empty_staff python -m excerpt --config examples/staff.toml status
+python -m excerpt.us_import catalog sources.csv
+python -m excerpt.us_import companies companies.csv
+python -m excerpt.us_import osm data/osm/north-america_us_delaware.osm.pbf
+python -m excerpt.us_import portfolio https://example.com/portfolio --reviewed
 ```
 
-The importer reads the snapshot in read-only mode. It checks table names, columns, references and leases, locks the destination tables, inserts batches of 500 in dependency order and verifies counts before committing. It refuses nonempty destinations and incompatible releases. Only aggregate counts are printed. Verify suppression counts and role evidence in the new store before changing the worker URL. Keep the backup private. For rollback, leave workers stopped and point them at the unchanged original store.
+The default prints aggregate validation counts. Add `--write` to insert into MongoDB. Streaming imports may commit a prefix on failure. Replaying skips existing keys and preserves queue progress. Only use a trusted regional Geofabrik extract with its original filename. The region gives evidence of a US office, not headquarters or an employee's location.
 
-SQLite remains available by explicit URL for compatibility and tests. Bulk directory files, qualification scratch files and offline benchmarks still use their previous file formats. They are outside the lead-store migration. Capacity at 250 million professionals has not been measured.
+- Catalog CSV requires `Directory_URL`. It creates `directory_review` entries without contacting publishers. URLs establish neither permission nor geography.
+- Company CSV requires `company_name,website,country,source_url` and accepts optional `attribution`. Use explicit US country codes and public HTTPS URLs. Structured portfolios support JSON-LD ItemList organizations with an explicit US address. Review terms before fetching. Robots, redirects, challenges and byte limits apply.
+- `us_company_candidates` keeps one observation per US domain and source URL. Multiple observations can support one employer. No company row establishes a person's employment.
+
+After reviewing an employer, run `python -m excerpt.us_queue --reviewed-domain example.com`. Each invocation processes one due candidate, with a seven-day per-domain cooldown. Unresolved candidates retain missing fields. A matched team page goes to staff review. Check the official URL and organization before configuring the staff source.
+
+## Staff publication
+
+Add `profile_sitemap = true` under a reviewed staff source's `[sources.organization]` to check one declared same-host XML sitemap when no attributed biography link exists. A map read uses one biography slot. At least two slots are required. The worker tries unique exact name slugs under team, people, leadership, staff or bio paths. It never constructs URLs. Agreement still requires the independent biography check.
+
+```sh
+excerpt --config examples/staff.toml mongo-sync
+```
+
+Run after the staff worker completes and after any deletion reconciliation. Use the same database settings for suppression. The command publishes US employment with matching, current staff evidence and pending contact needs to `us_employment`. It omits raw HTML and contact values. Readers must filter `expires_at` against UTC now because MongoDB TTL cleanup is asynchronous. The first version scans US employment and suppression rows. Measure sync cost before scaling. PostgreSQL and MongoDB commits are separate. If MongoDB is unavailable, suppression commits locally and the next sync reapplies deletions. Keep publication private and pause readers until reconciliation succeeds.

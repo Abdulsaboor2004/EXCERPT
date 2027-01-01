@@ -4,12 +4,13 @@ import argparse
 import json
 import os
 import re
-import sqlite3
 import tempfile
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from excerpt.snapshot import Snapshot
 
 from .contracts import PRIMARY
 from .discovery import AGENT, DAY, host
@@ -179,7 +180,7 @@ def osm_rows(path, country):
 def refresh(db, region, country, rows):
     """Atomic replacement per region. Preserve earlier evidence if a read fails."""
     if db.execute(
-        "SELECT 1 FROM sqlite_master WHERE name='directory_records'"
+        "SELECT 1 FROM information_schema.tables WHERE table_name='directory_records'"
     ).fetchone():
         raise ValueError("Use separate roots for Geofabrik and other directories")
     if country not in PRIMARY or not REGION.fullmatch(region):
@@ -193,7 +194,11 @@ def refresh(db, region, country, rows):
                 "INSERT OR IGNORE INTO observations VALUES(?,?,?,?,?,?)",
                 (region, country, domain, name, sector, url),
             )
-            if inserted.rowcount and origin and origin[0] in {domain, "www." + domain}:
+            if (
+                inserted.fetchone()[0]
+                and origin
+                and origin[0] in {domain, "www." + domain}
+            ):
                 db.execute(
                     "INSERT INTO origins VALUES(?,?,?)", (region, domain, origin[0])
                 )
@@ -211,12 +216,12 @@ def refresh(db, region, country, rows):
 
 
 def init(db):
-    db.executescript("""
+    db.execute("""
     CREATE TABLE IF NOT EXISTS observations(
       region TEXT,country TEXT,domain TEXT,name TEXT,sector TEXT,url TEXT,
-      PRIMARY KEY(region,country,domain)) WITHOUT ROWID;
+      PRIMARY KEY(region,country,domain));
     CREATE INDEX IF NOT EXISTS markets ON observations(country,domain);
-    CREATE TABLE IF NOT EXISTS origins(region TEXT,domain TEXT,hostname TEXT,PRIMARY KEY(region,domain)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS origins(region TEXT,domain TEXT,hostname TEXT,PRIMARY KEY(region,domain));
     CREATE TABLE IF NOT EXISTS imports(region TEXT PRIMARY KEY,processed INTEGER,matched INTEGER,attribution TEXT);
     CREATE VIEW IF NOT EXISTS candidates AS SELECT country,domain,name,sector,url,region
       FROM (SELECT *,row_number() OVER(PARTITION BY country,domain ORDER BY region) AS seq FROM observations)
@@ -244,9 +249,9 @@ def main():
     if args.export:
         if args.region or args.pbf or args.country:
             arg.error("Use --export separately from imports")
-        path = args.root / "companies.sqlite"
-        with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as db:
-            db.row_factory = sqlite3.Row
+        path = args.root / "companies.duckdb"
+        with Snapshot(path.resolve(), read_only=True) as db:
+            db.named = True
             for row in db.execute(
                 "SELECT candidates.*,processed,attribution FROM candidates JOIN imports USING(region) ORDER BY country,domain"
             ):
@@ -256,7 +261,7 @@ def main():
         arg.error("Provide region, country and a positive download limit")
     start = time.monotonic()
     path = args.pbf or download(args.region, args.root, args.max_mib * 1024**2)
-    db = sqlite3.connect(args.root / "companies.sqlite")
+    db = Snapshot(args.root / "companies.duckdb")
     try:
         init(db)
         n = refresh(db, args.region, args.country, osm_rows(path, args.country))

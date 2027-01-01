@@ -5,14 +5,16 @@ import json
 import multiprocessing
 import os
 import re
-import sqlite3
 import time
 from pathlib import Path
 
+import duckdb
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import research, trials
+from . import mongo, research, trials
 from .contracts import Settings
 from .pipeline import Pipeline, fresh_proof, suppress
 from .schema import (
@@ -172,6 +174,7 @@ def main():
     sub = arg.add_subparsers(dest="cmd", required=True)
     for cmd in ("run", "watch", "status", "export", "metrics", "company-contacts"):
         sub.add_parser(cmd)
+    sub.add_parser("mongo-sync")
     for cmd in ("inspect", "suppress"):
         sub.add_parser(cmd).add_argument("person")
     for cmd in ("trial-check", "trial-run"):
@@ -193,7 +196,7 @@ def main():
     if args.cmd == "research":
         try:
             emit(research.run(args))
-        except (ValueError, OSError, sqlite3.Error, RuntimeError) as exc:
+        except (ValueError, OSError, duckdb.Error, RuntimeError) as exc:
             arg.error(str(exc))
         return 0
     cfg = Settings.read(args.config)
@@ -216,10 +219,21 @@ def main():
         )
     now = int(time.time())
     pipe = Pipeline(cfg)
+    if args.cmd == "mongo-sync":
+        try:
+            with MongoClient(
+                os.environ["EXCERPT_MONGODB_URI"], serverSelectionTimeoutMS=5000
+            ) as client:
+                emit(
+                    {"published": mongo.sync(store, client.excerpt.us_employment, now)}
+                )
+        except (KeyError, PyMongoError, ValueError):
+            arg.error("Check EXCERPT_MONGODB_URI and private database access")
+        return 0
     if args.cmd in ("watch", "run"):
         if args.workers == 1:
             return consume(store, cfg, args.cmd)
-        if store.local or not 2 <= args.workers <= 32:
+        if not 2 <= args.workers <= 32:
             arg.error(
                 "Multiple workers require PostgreSQL and a worker count from 2 to 32"
             )
@@ -276,7 +290,23 @@ def main():
             ]
             emit(counts)
         elif args.cmd == "suppress":
+            from .pipeline import key
+            from .schema import StaffIdentity
+
+            alias = db.get(StaffIdentity, args.person)
+            person = alias.person if alias else args.person
             suppress(db, args.person, now)
+            db.commit()
+            if uri := os.getenv("EXCERPT_MONGODB_URI"):
+                try:
+                    with MongoClient(uri, serverSelectionTimeoutMS=5000) as client:
+                        client.excerpt.us_employment.delete_many(
+                            {"person_key": key("person", person)}
+                        )
+                except (PyMongoError, ValueError):
+                    arg.error(
+                        "Suppressed in PostgreSQL. MongoDB deletion pending. Retry mongo-sync."
+                    )
             emit({"status": "suppressed"})
         elif args.cmd == "inspect":
             pid = args.person

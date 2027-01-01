@@ -17,7 +17,7 @@ excerpt --config data/reviewed.toml trial-export pilot-01 data/pilot-01.jsonl
 python -m excerpt.coverage --trials data/pilot-01.jsonl
 ```
 
-Only `trial-run` fetches employer pages. `trial-check` requires no database. The remaining commands use the normal staff database, by default `data/staff.sqlite`, or the configured EXCERPT_DATABASE_URL. Use the same plan and campaign when retrying. A scheduled publisher may already be cooling down. Compare actual attempted counts in the report with the planned counts before drawing conclusions. A repeated invocation never forces a refresh. Avoid competing workers using different configurations for the same publisher ID.
+Only `trial-run` fetches employer pages. `trial-check` requires no database. The remaining commands use the normal staff database, by default `postgresql:///excerpt_staff`, or the configured EXCERPT_DATABASE_URL. Use the same plan and campaign when retrying. A scheduled publisher may already be cooling down. Compare actual attempted counts in the report with the planned counts before drawing conclusions. A repeated invocation never forces a refresh. Avoid competing workers using different configurations for the same publisher ID.
 
 For a separate observational trial under ordinary `run` or `watch`, add this optional table within a reviewed staff source. Direct tags do not enforce paired sampling. A conflicting tag fails the paired plan check.
 
@@ -86,4 +86,4 @@ python -m excerpt.losses report --campaign sample-11 --plan data/test/plan.jsonl
   --journal data/test/journal.jsonl
 ```
 
-Only the middle command contacts publishers. The default is one worker. Use two or three to check distinct domains concurrently. The caller writes the journal and SQLite changes in plan order. This does not change the one-worker restriction for SQLite ingestion. The collector accepts up to 100 reviewed domains in total across all groups. See the [Berlin trial](field-checks.md#berlin-it-trial-and-profile-controls).
+Only the middle command contacts publishers. The default is one worker. Use two or three to check distinct domains concurrently. The caller writes the journal and DuckDB changes in plan order. The collector accepts up to 100 reviewed domains in total across all groups. See the [Berlin trial](field-checks.md#berlin-it-trial-and-profile-controls).

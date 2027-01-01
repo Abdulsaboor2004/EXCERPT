@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from excerpt import discovery as d
 from excerpt.contracts import Settings
 from excerpt.pipeline import Pipeline, suppress
-from excerpt.schema import Contact, Evidence, Need, Person, Store
+from excerpt.schema import Contact, Evidence, Need, Person
 from excerpt.worker import Worker
 
 ROOT = Path(__file__).parents[1]
@@ -128,10 +128,9 @@ def test_hold_unconfirmed(discovery, change, outcome):
     assert not rows and stats["decisions"] == {outcome: 1}
 
 
-def test_review_replay_deletion(discovery, tmp_path):
+def test_review_replay_deletion(store, discovery, tmp_path):
     source = discovery.sources[0]
     review(source)
-    store = Store("sqlite:///" + str(tmp_path / "test.sqlite"))
     now = int(datetime.now(UTC).timestamp())
     worker = Worker(store, discovery, lambda: now)
     assert worker.run_one()["accepted"] == 1
@@ -221,7 +220,7 @@ def configure_roster(cfg, monkeypatch, page):
     return source
 
 
-def test_automatic_role_roundtrip(discovery, tmp_path, monkeypatch):
+def test_automatic_role_roundtrip(store, discovery, tmp_path, monkeypatch):
     source = configure_roster(
         discovery,
         monkeypatch,
@@ -242,7 +241,6 @@ def test_automatic_role_roundtrip(discovery, tmp_path, monkeypatch):
     assert "person" not in rows[0]
     assert rows[1]["person"] == "wd:Q101"
     monkeypatch.setattr("excerpt.sources.fetch", lambda *_: pytest.fail("cache miss"))
-    store = Store("sqlite:///" + str(tmp_path / "auto.sqlite"))
     now = int(datetime.now(UTC).timestamp())
     worker = Worker(store, discovery, lambda: now)
     assert worker.run_one()["accepted"] == 1

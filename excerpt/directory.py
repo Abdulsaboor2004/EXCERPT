@@ -4,7 +4,6 @@ import argparse
 import json
 import os
 import re
-import sqlite3
 import tempfile
 import time
 from collections import Counter, defaultdict
@@ -13,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 from zipfile import ZipFile
+
+from excerpt.snapshot import Snapshot
 
 from .companies import business, init
 from .contracts import PRIMARY
@@ -76,7 +77,7 @@ def build(root, source, release, rows, bounds):
     if source not in {"ror", "overture"} or not re.fullmatch(r"[0-9.-]{1,24}", release):
         raise ValueError("Invalid directory source or release")
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    target = root / "companies.sqlite"
+    target = root / "companies.duckdb"
     if target.exists():
         raise FileExistsError("Choose a fresh directory per snapshot")
     start = time.monotonic()
@@ -84,12 +85,12 @@ def build(root, source, release, rows, bounds):
     credits = defaultdict(set)
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         staging = Path(tmp) / target.name
-        with closing(sqlite3.connect(staging)) as db, db:
+        with closing(Snapshot(staging)) as db, db:
             init(db)
-            db.executescript("""
+            db.execute("""
             CREATE TABLE directory_records(
                 url TEXT PRIMARY KEY,region TEXT,country TEXT,domain TEXT,hostname TEXT,
-                name TEXT,sector TEXT,lon REAL,lat REAL,credits TEXT) WITHOUT ROWID;
+                name TEXT,sector TEXT,lon REAL,lat REAL,credits TEXT);
             CREATE INDEX by_domain ON directory_records(domain);
             CREATE TABLE snapshot(source TEXT,release TEXT,bounds TEXT);
             """)
@@ -160,7 +161,7 @@ def build(root, source, release, rows, bounds):
                 raise ValueError("No unambiguous candidates, no directory published")
             for region, total in db.execute(
                 "SELECT region,count(*) FROM observations GROUP BY region"
-            ):
+            ).fetchall():
                 attribution = f"{source} {release} · " + " · ".join(
                     sorted(credits[region])
                 )

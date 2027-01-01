@@ -17,7 +17,7 @@ Test Research Organization Registry (ROR) and the existing OpenStreetMap (OSM) o
 The [ROR release](https://zenodo.org/records/24378467) was downloaded anonymously and matched its published file checksum. The [data dump](https://ror.readme.io/docs/data-dump) is CC0. This audit uses the flattened CSV in the ZIP. The directory importer uses the canonical [v2 JSON schema](https://ror.readme.io/docs/ror-data-structure). We rebuilt a separate SQLite reference directory from the 17 cached regional PBFs. No employer website was queried, no professional was imported and no directory was written by the audit command.
 
 ```sh
-python -m excerpt.coverage --ror data/source-review/ror-2.16.zip --directory data/source-review/regions.sqlite
+python -m excerpt.coverage --ror data/source-review/ror-2.16.zip --directory data/source-review/regions.duckdb
 ```
 
 Supply your own local ROR v2 release ZIP containing one CSV and an offline copy of the EXCERPT directory database. The command emits aggregate JSON only. Keep private files outside version control.

@@ -1,8 +1,9 @@
 import json
-import sqlite3
 from zipfile import ZipFile
 
+import duckdb
 import pytest
+from duckdb import connect as Snapshot
 
 from excerpt import companies, directory, qualify
 
@@ -60,7 +61,7 @@ def test_ror_directory(tmp_path, monkeypatch, capsys):
     plan = json.loads(capsys.readouterr().out)
     assert plan["hostname"] == "www.extra.test" and "CC0" in plan["attribution"]
     assert plan["url"].endswith("012345688")
-    with sqlite3.connect(root / "companies.sqlite") as db:
+    with Snapshot(root / "companies.duckdb") as db:
         assert db.execute("select count(*) from directory_records").fetchone()[0] == 3
         with pytest.raises(ValueError, match="separate"):
             companies.refresh(db, "europe/berlin", "DE", [])
@@ -71,8 +72,8 @@ def test_ror_directory(tmp_path, monkeypatch, capsys):
 def test_bad_dump_does_not_publish(tmp_path):
     pytest.importorskip("ijson")
     for rows in ([org(), {}], [org(), org()], [], [org() | {"locations": []}]):
-        with pytest.raises((ValueError, sqlite3.IntegrityError)):
+        with pytest.raises((ValueError, duckdb.ConstraintException)):
             directory.build(
                 tmp_path, "ror", "2.16", directory.ror(dump(tmp_path, rows)), None
             )
-        assert not (tmp_path / "companies.sqlite").exists()
+        assert not (tmp_path / "companies.duckdb").exists()

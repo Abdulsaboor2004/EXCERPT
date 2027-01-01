@@ -11,10 +11,7 @@ def store(tmp_path, monkeypatch):
     # PG tests use a unique schema and never clear the caller's database.
     url = os.environ.get("EXCERPT_TEST_POSTGRES")
     if not url:
-        obj = Store("sqlite:///" + str(tmp_path / "test.sqlite"))
-        yield obj
-        obj.engine.dispose()
-        return
+        pytest.fail("Set EXCERPT_TEST_POSTGRES to a dedicated test database")
     import psycopg
 
     schema = "pilot_" + uuid4().hex

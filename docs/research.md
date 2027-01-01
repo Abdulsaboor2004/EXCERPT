@@ -4,7 +4,7 @@ Run from the repository root. This command never opens the lead store. Use a com
 
 ```sh
 python -m excerpt research "Example PLC" --domain example.com
-python -m excerpt research "Example PLC" --directory data/ror/companies.sqlite
+python -m excerpt research "Example PLC" --directory data/ror/companies.duckdb
 python -m excerpt research "Example PLC" --gazette --crawl-indexes
 python -m excerpt research "Example PLC" --domain example.com --common-crawl data/sample.cdxj.gz
 ```

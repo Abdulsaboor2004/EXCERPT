@@ -5,7 +5,6 @@ import json
 import os
 import re
 import socket
-import sqlite3
 import subprocess
 import time
 from collections import Counter
@@ -14,6 +13,8 @@ from http.client import HTTPException
 from pathlib import Path
 
 from lxml import etree
+
+from excerpt.snapshot import Snapshot
 
 from .biographies import roster_labels
 from .companies import DOMAIN, NON_COMMERCIAL, init
@@ -224,10 +225,10 @@ def check(item, *, runtime=None):
 
 
 def connect(root):
-    db = sqlite3.connect(root / "companies.sqlite", timeout=30)
-    db.row_factory = sqlite3.Row
+    db = Snapshot(root / "companies.duckdb")
+    db.named = True
     init(db)
-    db.executescript("""
+    db.execute("""
         CREATE TABLE IF NOT EXISTS qualification(domain TEXT PRIMARY KEY,country TEXT,name TEXT,hostname TEXT,
         region TEXT,url TEXT,checked INTEGER,seconds REAL,status TEXT,qualified INTEGER,team TEXT,roles INTEGER,details TEXT);
         CREATE INDEX IF NOT EXISTS qualification_time ON qualification(checked);
@@ -335,7 +336,7 @@ def main():
     parser.add_argument("--workers", type=int, choices=range(1, 4), default=1)
     parser.add_argument("action", choices=("plan", "run", "status", "teams"))
     args = parser.parse_args()
-    if not 1 <= args.limit <= 100 or not (args.root / "companies.sqlite").is_file():
+    if not 1 <= args.limit <= 100 or not (args.root / "companies.duckdb").is_file():
         parser.error("Import a directory first and use a limit from 1 to 100")
     os.umask(0o077)
     db = connect(args.root)

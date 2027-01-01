@@ -10,7 +10,7 @@ The first milestone is reliable, low-cost unattended collection. The long-term t
 - `selection.py` ranks recorded hosts. `qualify.py` matches employers and tries navigation, then `sitemaps.py`. `navigation.py` and `sources.py` own network policy. `scoring.py` ranks review candidates.
 - `languages.py` and `leadership.py` extract names and roles. `staff.py` checks linked biographies. `resolution.py` resolves identities. `backlog.py` schedules rechecks. `worker.py` persists the evidence.
 - [Pilot results](rollout.md#ranked-selection-and-sitemaps) include 24 directory checks and a separate French and German test. Five sitemap attempts supplied no extra rosters. Five same-employer roles were corroborated in the separate test. The original 24-hour run used older code. Do not mix those samples or restart the run.
-- With requirements-directory.txt installed, the last test baseline was 420 tests each on SQLite and PostgreSQL. Use SQLite for local development. PostgreSQL tests need an isolated test instance.
+- Use an isolated PostgreSQL test instance. Directory tests run on DuckDB.
 - Sitemap diagnostics and legacy-row handling are implemented. See [status fields](rollout.md#sitemap-status). The [source review](source-review.md) reports 10,820 ROR website hosts absent from the partial OSM sample. These are offline counts. Never interpret the difference as verified leads.
 - The [directory pilot](source-review.md#ror-and-overture-pilot) produced 10,456 ROR candidates and 385 Berlin and 62 Boston-area Overture candidates. The offline plan worked in each directory. No professional yields have been measured from these samples.
 - `directory.py` builds isolated snapshots. `overture.py` projects Places fields from a single shard. `coverage.py` compares snapshots and summarizes private trial ledgers. Keep accepted identities separate from directory candidates.
@@ -36,7 +36,7 @@ Evaluate the revised selector against a frozen baseline on separate, matched sam
 
 For a small model, request a single test and the smallest fix per turn. Inspect the diff after every turn. If a tool cannot run, record that limitation instead of assuming a pass.
 
-Conservative anti-bot interstitial detection is now shared by `sources.py`, `render.py` and `compare.py` (`challenged()`), so challenge pages stop as `challenge` instead of being parsed. The isolated biography revision passed 488 SQLite tests and both Ruff checks.
+Conservative anti-bot interstitial detection is now shared by `sources.py`, `render.py` and `compare.py` (`challenged()`), so challenge pages stop as `challenge` instead of being parsed.
 
 ## Biography handoff
 
@@ -46,7 +46,7 @@ Use the latest private reservations at `data/phase11/reserved-all.json` on the p
 
 Next, split invalid destinations into aggregate reason codes without storing URLs. One roster supplied 34 of 35 invalid destinations. Obtain independent commercial controls with known same-host links and visible biography text. Compare matchers on the same publisher-permitted input after the seven-day cooldown. Confirm the precise last request time for each host before fetching. Track gained and lost links, outcomes and inline counts separately. Keep only aggregate results and do not restart or modify any benchmark.
 
-[GitHub Actions](../.github/workflows/tests.yml) runs lint, formatting and isolated SQLite and PostgreSQL tests on push, pull request and manual dispatch. Live collection stays separate. See [request accounting](trials.md#request-accounting) for DNS, traffic and yield fields.
+[GitHub Actions](../.github/workflows/tests.yml) runs lint, formatting and isolated DuckDB, MongoDB and PostgreSQL tests on push, pull request and manual dispatch. Live collection stays separate. See [request accounting](trials.md#request-accounting) for DNS, traffic and yield fields.
 
 ## On-demand company research
 
@@ -54,7 +54,7 @@ See [research](research.md) for the isolated CLI. A live two-source run returned
 
 ## PostgreSQL and isolated browser handoff
 
-Use [the storage guide](storage.md) for PostgreSQL defaults and read-only snapshot migration. The demo and staff databases must remain separate. Never migrate a live benchmark. The [browser guide](renderer.md) covers static-first operation, opt-in Blood, isolated Chromium fallback and comparison metrics. Report failed tools, actual fallback paths and unverified modes explicitly. Preserve the worker caps and prioritize matching evidence over label counts.
+Use [the storage guide](storage.md) for PostgreSQL defaults and MongoDB publication. The demo and staff databases must remain separate. Never migrate a live benchmark. The [browser guide](renderer.md) covers static-first operation, opt-in Blood, isolated Chromium fallback and comparison metrics. Report failed tools, actual fallback paths and unverified modes explicitly. Preserve the worker caps and prioritize matching evidence over label counts.
 
 The local pilot launcher is `data/phase12/excerpt`. It now connects to the Docker PostgreSQL service. The earlier native cluster has been removed after backup and restore. Use `data/phase12/excerpt --config data/phase12/staff.toml status` to inspect the separate staff store. Its opt-in profile selects emulated Blood and deterministic Chromium rotation. No employer requests run during status. No production data has been migrated.
 
@@ -67,3 +67,7 @@ See [paired trial](paired.md) for real results and storage. The two private phas
 ## Phase 14
 
 See [large-page replay, registry imports and pilot](phase14.md). Respect the seven-day cooldown for the six hosts in the private phase14 plan. Prioritize independent roster controls with actual same-host biographies. Record rejected destination categories before broadening extraction. Validate the two registry adapters with authorized snapshots before scaling. Keep a demo separate from collection.
+
+## US directory and roster milestone
+
+Follow [the storage guide](storage.md) for new imports and publication. A cached Delaware extract produced 61 candidate observations and 56 domains. A catalog of 275 URLs passed syntax checks only. Synthetic tests recovered an unlinked role through a declared sitemap and rejected disagreement. Measure incremental corroborated people against the same permitted US rosters before expanding volume. No measured live employment uplift yet. Preserve publisher cooldowns and avoid publishing private identifiers.

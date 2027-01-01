@@ -1,5 +1,4 @@
 import json
-import sqlite3
 import time
 from pathlib import Path
 from unittest.mock import patch
@@ -13,6 +12,7 @@ from excerpt.contracts import Settings
 from excerpt.leadership import extract
 from excerpt.pipeline import DAY, Pipeline, suppress
 from excerpt.schema import CompanyChannel, Person, StaffProof
+from excerpt.snapshot import Snapshot
 from excerpt.staff import agrees, linked_roles, published
 from excerpt.worker import Worker, capacity
 
@@ -41,7 +41,7 @@ def config():
 
 
 def test_bulk_replacement():
-    db = sqlite3.connect(":memory:")
+    db = Snapshot(":memory:")
     init(db)
     row = ("example.com", "Example", "it", "https://example.com/1")
     assert refresh(db, "us/east", "US", [row, row]) == 1

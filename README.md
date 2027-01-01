@@ -36,7 +36,7 @@ The search grammar accepts `[find] <title substring> in <country code> [with ema
 
 ## Connect your own storage
 
-[PostgreSQL is the default lead store](docs/storage.md). The local databases are `excerpt`, `excerpt_staff` and `excerpt_discovery`. Create them before use or set `EXCERPT_DATABASE_URL` for a dedicated target. Keep demo and customer data separate. An explicit SQLite URL remains available for compatibility. The [snapshot importer](docs/storage.md#import-an-existing-snapshot) requires an empty PostgreSQL destination.
+[MongoDB holds US company candidates and published employment](docs/storage.md). PostgreSQL runs the transactional ingestion workers. The local databases are `excerpt`, `excerpt_staff` and `excerpt_discovery`. Create them before use or set `EXCERPT_DATABASE_URL` for a dedicated target. Keep demo and customer data separate.
 
 Partition large feeds into independent files before scheduling. See [parallel workers and metrics](#run-parallel-workers-and-measure-yield) for worker limits and database requirements.
 
@@ -93,7 +93,7 @@ This pilot covers selected technology sectors, English labels and up to 200 matc
 
 [Regional rollout and benchmark instructions](docs/rollout.md) cover the 100-entry manifest, automatic employer qualification, multilingual team-page scoring, sales and engineering checks, cross-company identity matching and the 24-hour measurement process.
 
-[Import ROR and Overture Places](docs/source-review.md#reproduce-locally) with optional DuckDB, fsspec and ijson readers. Each source gets a separate SQLite directory. Compare website coverage with `python -m excerpt.coverage --snapshots ROR_ROOT OVERTURE_ROOT`. See the [Berlin and Boston results](docs/source-review.md#ror-and-overture-pilot), [offline trial metrics](docs/source-review.md#trial-ledger), [OSM comparison](docs/source-review.md#offline-coverage-audit) and [sitemap diagnostics](docs/rollout.md#sitemap-status).
+[Import ROR and Overture Places](docs/source-review.md#reproduce-locally) with DuckDB and optional fsspec and ijson readers. Each source gets a separate DuckDB directory. Compare website coverage with `python -m excerpt.coverage --snapshots ROR_ROOT OVERTURE_ROOT`. See the [Berlin and Boston results](docs/source-review.md#ror-and-overture-pilot), [offline trial metrics](docs/source-review.md#trial-ledger), [OSM comparison](docs/source-review.md#offline-coverage-audit) and [sitemap diagnostics](docs/rollout.md#sitemap-status).
 
 [Measure qualification losses and title accuracy](docs/qualification.md) with `python -m excerpt.losses` and `python -m excerpt.accuracy`. The report separates missing domains, cooldowns, access stops, employer matches, rosters and accepted people.
 
@@ -122,7 +122,7 @@ python -m excerpt.companies --export > data/osm/candidates.jsonl
 
 Use a **single-country region** and its two-letter code. The operator supplies the country. Explicitly conflicting address tags are dropped. Each download is limited to 128 MiB by default. Check available disk and publisher sizes before increasing `--max-mib`. Files are cached for a day. Add `--pbf /path/to/region.osm.pbf` to process an existing extract offline, including a larger file. The region key controls which previous observations are replaced. Failed or empty imports leave the previous region intact.
 
-The SQLite view `candidates` in `data/osm/companies.sqlite` keeps one website host per country after removing the www prefix. It includes the OSM object link and source region. Filters require a named business office and exclude social links, known noncommercial tags, names and domains including .org. This can miss legitimate companies and still let irrelevant ones through. Multiple employers can share a host. Review candidates before adding any employer to [the staff configuration](examples/staff.toml). Bulk import never starts a crawl.
+The DuckDB view `candidates` in `data/osm/companies.duckdb` keeps one website host per country after removing the www prefix. It includes the OSM object link and source region. Filters require a named business office and exclude social links, known noncommercial tags, names and domains including .org. This can miss legitimate companies and still let irrelevant ones through. Multiple employers can share a host. Review candidates before adding any employer to [the staff configuration](examples/staff.toml). Bulk import never starts a crawl.
 
 Keep the OSM directory and attribution separate. The [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) applies to the underlying database. Preserve attribution and review applicable share-alike obligations before distributing or publicly using derivatives.
 
@@ -149,7 +149,7 @@ Each staff source maps one employer to its own HTTPS roster. The driver checks r
 
 ## Run parallel workers and measure yield
 
-With a dedicated PostgreSQL database configured, run `excerpt --config examples/staff.toml --power balanced --workers 2 run`. Use `watch` for continuous scheduling. Multiple hosts can share the queue with identical configurations and source inputs. Workers lease different sources. A single roster stays with one worker. SQLite allows one worker. The standalone regional importer runs separately. Use one importer per directory.
+With a dedicated PostgreSQL database configured, run `excerpt --config examples/staff.toml --power balanced --workers 2 run`. Use `watch` for continuous scheduling. Multiple hosts can share the queue with identical configurations and source inputs. Workers lease different sources. A single roster stays with one worker. The standalone regional importer runs separately. Use one importer per directory.
 
 Low, balanced and high cap batches at 20, 100 and 400 rows. CPU load and available Linux memory can reduce a batch or add a pause. These are host-level readings. Use process or container limits for hard ceilings. Power settings never relax source limits.
 
@@ -166,18 +166,18 @@ Start with [the demo configuration](examples/demo.toml) and [the ingestion contr
 
 ## Development
 
-[EXCERPT tests](https://github.com/Abdulsaboor2004/EXCERPT/actions/workflows/tests.yml) runs on pushes and pull requests. To run it again, open **Actions → EXCERPT tests → Run workflow**, choose the branch and click **Run workflow**. The workflow runs Ruff and the synthetic tests with SQLite and a disposable PostgreSQL 16 service. It uses no collector credentials, real leads or live collection tasks.
+[EXCERPT tests](https://github.com/Abdulsaboor2004/EXCERPT/actions/workflows/tests.yml) runs on pushes and pull requests. To run it again, open **Actions → EXCERPT tests → Run workflow**, choose the branch and click **Run workflow**. The workflow runs Ruff and the synthetic tests with DuckDB, PostgreSQL 16 and MongoDB 8. It uses no collector credentials, real leads or live collection tasks.
 
-To run the SQLite checks locally with Python 3.12, use a virtual environment.
+Use a Python 3.12 virtual environment and a disposable PostgreSQL database. Local MongoDB tests use mongomock by default.
 
 ```sh
 python -m pip install -r requirements-dev.txt -r requirements-directory.txt -r requirements-bulk.txt
-python -m pytest -q --tb=short
+EXCERPT_TEST_POSTGRES=postgresql:///excerpt_test python -m pytest -q --tb=short
 ruff check excerpt tests
 ruff format --check excerpt tests
 ```
 
-Set `EXCERPT_TEST_POSTGRES` to a disposable PostgreSQL connection URL to exercise the same suite there. Tests create and drop isolated schemas. See [design and limits](docs/design.md) before planning a deployment.
+Set `EXCERPT_TEST_LOCAL_MONGO=1` to test with an isolated local MongoDB server on port 27017. Tests create and drop isolated schemas. See [design and limits](docs/design.md) before planning a deployment.
 
 ## License
 
