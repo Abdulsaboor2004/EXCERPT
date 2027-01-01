@@ -6,7 +6,7 @@ A self-hosted Python backend for importing professional records, tracking employ
 
 ## Run locally
 
-From a checkout with Python 3.12 and virtual environment support, run these commands in the repository root.
+With Python 3.12 and a local PostgreSQL role, [prepare the demo database](docs/storage.md) using `createdb excerpt`. Run the following commands in the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -36,11 +36,11 @@ The search grammar accepts `[find] <title substring> in <country code> [with ema
 
 ## Connect your own storage
 
-SQLite defaults to `data/excerpt.sqlite` under the working directory. Use a **separate database per customer and for the demo**. Supply `EXCERPT_DATABASE_URL` through the environment to select a different database. For example, use `sqlite:///data/pilot.sqlite` for a second local database or `postgresql://user@host/database` for PostgreSQL with credentials supplied securely. Use a dedicated schema and least-privileged account. The engine creates tables on first use. There is no automatic migration of existing tables.
+[PostgreSQL is the default lead store](docs/storage.md). The local databases are `excerpt`, `excerpt_staff` and `excerpt_discovery`. Create them before use or set `EXCERPT_DATABASE_URL` for a dedicated target. Keep demo and customer data separate. An explicit SQLite URL remains available for compatibility. The [snapshot importer](docs/storage.md#import-an-existing-snapshot) requires an empty PostgreSQL destination.
 
 Partition large feeds into independent files before scheduling. See [parallel workers and metrics](#run-parallel-workers-and-measure-yield) for worker limits and database requirements.
 
-Docker users can run `docker compose up -d --build` and `docker compose exec worker python -m excerpt status`. The example uses a persistent volume, one CPU, a 512 MiB limit and restart-on-exit supervision. Stop with `docker compose down`. No ports are published.
+Set a private `EXCERPT_POSTGRES_PASSWORD` first. Docker users can run `docker compose up -d --build` and `docker compose exec worker python -m excerpt status`. The example uses a persistent volume, one CPU, a 512 MiB limit and restart-on-exit supervision. Stop with `docker compose down`. No ports are published.
 
 ## Discover real executive roles
 
@@ -81,7 +81,7 @@ python -m excerpt --config examples/discovery.toml export > data/discovery/profe
 python -m excerpt --config examples/discovery.toml watch
 ```
 
-The example configuration uses `data/discovery.sqlite` unless you explicitly set `EXCERPT_DATABASE_URL`. Use the same config for every operation. Stop with Ctrl+C. No background service is installed. Keep snapshots, reviews, exports and databases private. Suppression prevents database reimport by person ID. Apply removal and retention rules to local source snapshots, review files and prior exports separately.
+The example configuration uses `postgresql:///excerpt_discovery` unless you explicitly set `EXCERPT_DATABASE_URL`. Use the same config for every operation. Stop with Ctrl+C. No background service is installed. Keep snapshots, reviews, exports and databases private. Suppression prevents database reimport by person ID. Apply removal and retention rules to local source snapshots, review files and prior exports separately.
 
 **Data credits and limits.** [Wikidata structured data](https://www.wikidata.org/wiki/Wikidata:Data_access) is available under CC0. EXCERPT normalizes company, industry and [CEO statements](https://www.wikidata.org/wiki/Property:P169). It extracts and normalizes homepage hosts from the [CNCF Cloud Native Landscape](https://github.com/cncf/landscape#license), licensed alternatively under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It excludes generated Crunchbase data, logos and third-party metadata. The catalog is used for matching only. Retain applicable attribution when sharing derived data. Company pages provide role evidence. Publication does not establish marketing permission or contact deliverability.
 
@@ -128,7 +128,9 @@ Keep the OSM directory and attribution separate. The [Open Database License 1.0]
 
 ## Check non-CEO employment and shared company contacts
 
-Review the employer URLs and allowed uses before running. Leave `EXCERPT_DATABASE_URL` unset for the separate local `data/staff.sqlite` database. For PostgreSQL, choose a dedicated database. Keep the same configuration for all commands.
+[Optional isolated roster rendering](docs/renderer.md) uses Blood Browser on eligible empty JavaScript shells. Chromium fallback supports Playwright, Puppeteer and Selenium. Static extraction remains enabled by default.
+
+Review the employer URLs and allowed uses before running. Leave `EXCERPT_DATABASE_URL` unset for the separate local `postgresql:///excerpt_staff` database. Keep the same configuration for all commands.
 
 ```sh
 umask 077

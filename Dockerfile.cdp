@@ -1,0 +1,6 @@
+FROM node:24-bookworm-slim
+WORKDIR /app
+RUN npm install --ignore-scripts --no-audit --no-fund playwright@1.58.1
+COPY excerpt/replay.cjs .
+USER node
+ENTRYPOINT ["node", "/app/replay.cjs"]

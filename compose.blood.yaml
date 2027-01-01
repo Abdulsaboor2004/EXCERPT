@@ -1,0 +1,16 @@
+services:
+  blood:
+    image: ghcr.io/context-dot-dev/blood-browser
+    container_name: excerpt-blood
+    network_mode: none
+    entrypoint: ["blood-browser"]
+    command: ["serve", "--cdp", "--host=127.0.0.1", "--port=9222"]
+    user: "65534:65534"
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 96

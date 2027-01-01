@@ -1,6 +1,26 @@
 services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: excerpt
+      POSTGRES_DB: excerpt
+      POSTGRES_PASSWORD: ${EXCERPT_POSTGRES_PASSWORD:?Set a private PostgreSQL password}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U excerpt -d excerpt"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
   worker:
     build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      EXCERPT_DATABASE_URL: postgresql://excerpt@db/excerpt
+      PGPASSWORD: ${EXCERPT_POSTGRES_PASSWORD:?Set a private PostgreSQL password}
     command: ["--config", "examples/demo.toml", "--power", "low", "watch"]
     restart: unless-stopped
     init: true
@@ -15,3 +35,4 @@ services:
       - ALL
 volumes:
   state:
+  postgres:

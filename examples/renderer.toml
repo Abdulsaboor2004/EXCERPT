@@ -1,0 +1,9 @@
+# Append to a reviewed staff config. Paths are relative to that config file.
+[renderer]
+enabled = false
+mode = "docker"
+image = "ghcr.io/context-dot-dev/blood-browser"
+timeout_seconds = 15
+max_html_bytes = 2000000
+runtime = "../data/phase12/browser"
+fallback = "playwright"

@@ -8,3 +8,5 @@
 !examples/*.html
 !examples/*.jsonl
 **/__pycache__
+
+!excerpt/replay.cjs

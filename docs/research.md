@@ -17,3 +17,7 @@ python -m excerpt research "Example PLC" --domain example.com --common-crawl dat
 - Install `python -m pip install -r requirements-research.txt` for `--crawlee`. The in-memory queue schedules one requested online source at a time with no automatic retry. EXCERPT owns all HTTPS requests and counts attempts, including robots checks. Inspect each source status, since a blocked source may coexist with a successful one.
 
 Use only organization-level information. Keep search results private. [Credits and usage restrictions](../CREDITS.md) apply.
+
+## PDF source catalogs
+
+[Hoop Interactive](https://hoopinteractive.com/lead-sources/) offers its 117-source PDF through a name and email form. No form was submitted and no list was inferred from the offer. With a permitted local copy, run `python -m excerpt research "Example PLC" --source-pdf data/catalog.pdf`. Linux Bubblewrap, util-linux and Poppler utilities are required. Two offline passes read text URLs and link annotations from up to 8 MiB of PDF input. The output contains only deduplicated HTTPS domains for review. Paths, queries, names, case text and contact details are excluded. No links are followed automatically. Scanned images need separate OCR. A domain still requires a publisher and usage review before integration.

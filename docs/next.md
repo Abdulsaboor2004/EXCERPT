@@ -51,3 +51,11 @@ Next, split invalid destinations into aggregate reason codes without storing URL
 ## On-demand company research
 
 See [research](research.md) for the isolated CLI. A live two-source run returned ten Common Crawl releases and one exact Gazette reference. Stretto returned 403. The archive query stopped at robots. Offline Playwright added one synthetic label to a comparison, with no employment writes. Directory snapshots and case references remain separate from ingestion.
+
+## PostgreSQL and isolated browser handoff
+
+Use [the storage guide](storage.md) for PostgreSQL defaults and read-only snapshot migration. The demo and staff databases must remain separate. Never migrate a live benchmark. The [browser guide](renderer.md) covers static-first operation, opt-in Blood, isolated Chromium fallback and comparison metrics. Report failed tools, actual fallback paths and unverified modes explicitly. Preserve the worker caps and prioritize matching evidence over label counts.
+
+The local pilot launcher is `data/phase12/excerpt`. It starts a private local PostgreSQL cluster. Use `data/phase12/excerpt --config data/phase12/staff.toml status` to inspect the separate staff store. Its opt-in profile selects emulated Blood and deterministic Chromium rotation. No employer requests run during status. No production data has been migrated.
+
+Next test Docker and the isolated CDP sidecar on a compatible CPU. Collect a publisher-approved live control for inline hydration. If the operator supplies the Hoop Interactive PDF, review its links via [the local PDF catalog reader](research.md#pdf-source-catalogs). Stretto stopped at HTTP 403. Keep protected sites and case details out of automated lead collection.

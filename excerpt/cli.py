@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import research, trials
 from .contracts import Settings
@@ -24,6 +25,7 @@ from .schema import (
     Job,
     Need,
     Person,
+    RenderObservation,
     RoleNeed,
     Signal,
     SourcePerson,
@@ -90,6 +92,14 @@ def search(db, query, limit):
 
 
 def metrics(db):
+    renders = {
+        row.source: json.loads(row.summary)
+        for row in db.scalars(
+            select(RenderObservation)
+            .where(RenderObservation.observed > int(time.time()) - 86400)
+            .order_by(RenderObservation.observed)
+        )
+    }
     totals = dict(
         db.execute(
             select(SourcePerson.source, func.count()).group_by(SourcePerson.source)
@@ -111,6 +121,7 @@ def metrics(db):
         yield {
             "source": name,
             "attempts": runs,
+            **({"last_render": renders[name]} if name in renders else {}),
             "failed_or_lost": failures,
             "unique_accepted_professionals": n,
             "worker_seconds": round(seconds, 4),
@@ -139,6 +150,18 @@ def consume(store, cfg, mode):
                 time.sleep(5)
     except KeyboardInterrupt:
         return 130
+
+
+def database_url(cfg):
+    override = os.environ.get("EXCERPT_DATABASE_URL")
+    if override:
+        return override
+    drivers = {source.driver for source in cfg.sources}
+    if "staff" in drivers:
+        return "postgresql:///excerpt_staff"
+    if "discovery" in drivers:
+        return "postgresql:///excerpt_discovery"
+    return "postgresql:///excerpt"
 
 
 def main():
@@ -184,16 +207,13 @@ def main():
         args.cmd = "run"
     if args.power:
         cfg.power = args.power
-    url = os.environ.get("EXCERPT_DATABASE_URL")
-    if not url:
-        Path("data").mkdir(exist_ok=True)
-        if any(s.driver == "staff" for s in cfg.sources):
-            url = "sqlite:///data/staff.sqlite"
-        elif any(s.driver == "discovery" for s in cfg.sources):
-            url = "sqlite:///data/discovery.sqlite"
-        else:
-            url = "sqlite:///data/excerpt.sqlite"
-    store = Store(url)
+    url = database_url(cfg)
+    try:
+        store = Store(url)
+    except (SQLAlchemyError, ValueError):
+        arg.error(
+            "Database unavailable. Set EXCERPT_DATABASE_URL or start local PostgreSQL. See docs/storage.md."
+        )
     now = int(time.time())
     pipe = Pipeline(cfg)
     if args.cmd in ("watch", "run"):

@@ -219,7 +219,10 @@ class Worker:
                         .filter_by(source=s.id, status="complete")
                     )
                 backlog = Backlog(self.store, s, int(self.clock()))
-                driver = self.drivers[s.driver](s, cycle, backlog)
+                options = {}
+                if self.config.renderer.enabled:
+                    options["renderer"] = self.config.renderer
+                driver = self.drivers[s.driver](s, cycle, backlog, **options)
             else:
                 driver = self.drivers[s.driver](s)
             cursor = job.progress if driver.fingerprint == job.fingerprint else 0
@@ -377,4 +380,17 @@ class Worker:
                         else min(86400, 60 * 2 ** min(10, active.failures - 1))
                     )
                     active.due = int(self.clock()) + delay
-            return {"source": s.id, "status": "failed", "error": type(error).__name__}
+            result = {"source": s.id, "status": "failed", "error": type(error).__name__}
+            if isinstance(error, Denied) and str(error) in {
+                "challenge",
+                "blocked",
+                "robots",
+                "size limit",
+                "cleanup_failed",
+                "render_cached",
+                "render_failed",
+                "render_timeout",
+                "render_empty",
+            }:
+                result["reason"] = str(error)
+            return result

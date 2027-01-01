@@ -297,6 +297,11 @@ def arguments(parser):
     parser.add_argument("--domain", type=domain_name)
     parser.add_argument("--directory", action="append", type=Path, default=[])
     parser.add_argument(
+        "--source-pdf",
+        type=Path,
+        help="Review a permitted local PDF for source domains",
+    )
+    parser.add_argument(
         "--crawl-indexes", action="store_true", help="List recent Common Crawl releases"
     )
     parser.add_argument(
@@ -323,6 +328,10 @@ def run(args):
     if args.playwright and not args.website:
         raise ValueError("--playwright requires --website")
     result = {"company": company, "manual_search": manual_search(company, domain)}
+    if args.source_pdf:
+        from .pdf_sources import domains
+
+        result["pdf_domains_for_review"] = domains(args.source_pdf)
     if args.directory:
         result["directories"] = [
             directory(path, company, domain) for path in args.directory

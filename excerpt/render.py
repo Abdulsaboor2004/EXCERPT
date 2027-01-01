@@ -60,18 +60,11 @@ def review_reason(page, url, company):
     return "candidate"
 
 
-def replay(page, url, runtime):
-    """Run the local browser with no host network or writable persistent storage."""
-    node = shutil.which("node")
-    if not node or not shutil.which("bwrap") or not shutil.which("systemd-run"):
-        raise RuntimeError(
-            "Local replay requires Linux, Node, Bubblewrap and systemd user services"
-        )
-    runtime = runtime.resolve(strict=True)
-    for folder in ("node_modules", "browsers"):
-        if not (runtime / folder).is_dir() or (runtime / folder).is_symlink():
-            raise ValueError("Expected a dedicated trusted Playwright runtime")
-    cmd = [
+def sandbox(timeout):
+    """A short-lived systemd unit with no external network or home directory."""
+    if not shutil.which("bwrap") or not shutil.which("systemd-run"):
+        raise RuntimeError("Isolated runtime unavailable")
+    return [
         "systemd-run",
         "--user",
         "--quiet",
@@ -79,7 +72,7 @@ def replay(page, url, runtime):
         "--wait",
         "--collect",
         "-p",
-        "RuntimeMaxSec=12s",
+        f"RuntimeMaxSec={min(timeout, 12)}s",
         "-p",
         "MemoryMax=768M",
         "-p",
@@ -112,6 +105,21 @@ def replay(page, url, runtime):
         "/proc",
         "--tmpfs",
         "/tmp",
+    ]
+
+
+def replay(page, url, runtime, *, engine="playwright", timeout=18, limit=MAX_PAGE):
+    """Run the local browser with no host network or writable persistent storage."""
+    node = shutil.which("node")
+    if not node or not shutil.which("bwrap") or not shutil.which("systemd-run"):
+        raise RuntimeError(
+            "Local replay requires Linux, Node, Bubblewrap and systemd user services"
+        )
+    runtime = runtime.resolve(strict=True)
+    for folder in ("node_modules", "browsers"):
+        if not (runtime / folder).is_dir() or (runtime / folder).is_symlink():
+            raise ValueError("Expected a dedicated trusted Playwright runtime")
+    cmd = sandbox(timeout) + [
         "--ro-bind",
         str(runtime / "node_modules"),
         "/app/node_modules",
@@ -141,12 +149,12 @@ def replay(page, url, runtime):
     result = subprocess.run(
         cmd,
         check=False,
-        input=json.dumps([url, page]).encode(),
+        input=json.dumps([url, page, engine, limit]).encode(),
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        timeout=18,
+        timeout=timeout,
     )
-    if result.returncode or not 0 < len(result.stdout) <= MAX_PAGE:
+    if result.returncode or not 0 < len(result.stdout) <= limit:
         raise RuntimeError("Isolated replay failed")
     return result.stdout.decode()
 

@@ -146,6 +146,16 @@ class Store:
             yield db
 
 
+class RenderObservation(Base):
+    """Most recent render attempt per employer URL. No markup or names."""
+
+    __tablename__ = "render_observations"
+    key: M[str] = field(primary_key=True)
+    source: M[str] = field(index=True)
+    observed: M[int] = field(index=True)
+    summary: M[str]
+
+
 class StaffProof(Base):
     __tablename__ = "staff_proofs"
     source: M[str] = field(primary_key=True)

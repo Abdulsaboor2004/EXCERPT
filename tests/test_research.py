@@ -270,3 +270,21 @@ def test_optional_queue(tmp_path, monkeypatch):
         "crawl_indexes": {"status": "ok", "requests": 0},
     }
     assert not list(tmp_path.iterdir())
+
+
+def test_pdf_domains_only(tmp_path, monkeypatch):
+    from excerpt import pdf_sources
+
+    path = tmp_path / "catalog.pdf"
+    path.write_bytes(b"%PDF-1.7")
+    responses = iter(
+        [
+            "https://company.test/thing?x=secret https://private@other.test/ https://127.0.0.1/x",
+            "https://www.company.test/more https://docs.test/",
+        ]
+    )
+    monkeypatch.setattr(pdf_sources, "extract", lambda *_: next(responses))
+    assert pdf_sources.domains(path) == ["company.test", "docs.test"]
+    path.write_bytes(b"invalid")
+    with pytest.raises(ValueError):
+        pdf_sources.domains(path)

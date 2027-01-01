@@ -549,7 +549,7 @@ def roster_digest(roles):
 
 
 class Staff:
-    def __init__(self, source, cycle=0, backlog=None):
+    def __init__(self, source, cycle=0, backlog=None, *, renderer=None):
         org = source.organization
         url = target(source.path, org["domain"])
         budget = org.get("max_bios", 6)
@@ -557,12 +557,24 @@ class Staff:
             raise ValueError("Use a biography budget between 0 and 12")
         site = PublicSite(url)
         page = site.read(url)
+        if renderer and renderer.enabled:
+            from .tier2 import guard
+
+            guard(page, renderer.max_html_bytes)
         self.channels = published(page, org)
         self.records = []
         self.references = {}
         self.outcomes = Counter()
         self.methods = {}
         labels, inline = roster_labels(page, org["name"])
+        if renderer and renderer.enabled and not labels:
+            from .tier2 import enhance
+
+            enhanced = enhance(renderer, page, url, org, backlog)
+            if enhanced is not None:
+                page, summary = enhanced
+                self.outcomes.update(summary)
+                labels, inline = roster_labels(page, org["name"])
         self.outcomes["inline_bios"] = inline
         self.outcomes["labels"] = len(labels)
         self.link_reasons = Counter()

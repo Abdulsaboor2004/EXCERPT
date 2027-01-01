@@ -228,7 +228,24 @@ class Source(Strict):
     organization: dict = Field(default_factory=dict)
 
 
+class Renderer(Strict):
+    enabled: bool = False
+    mode: Literal["docker", "cdp", "emulated"] = "docker"
+    cdp_sidecar: bool = False
+    image: str = Field(
+        default="ghcr.io/context-dot-dev/blood-browser",
+        pattern=r"^ghcr\.io/context-dot-dev/blood-browser(?::[a-zA-Z0-9_.-]+|@sha256:[0-9a-f]{64})?$",
+    )
+    timeout_seconds: int = Field(default=15, ge=1, le=30)
+    max_html_bytes: int = Field(default=2_000_000, ge=1, le=2_000_000)
+    runtime: Path | None = None
+    fallback: Literal["playwright", "puppeteer", "selenium", "rotate", "none"] = (
+        "playwright"
+    )
+
+
 class Settings(Strict):
+    renderer: Renderer = Field(default_factory=Renderer)
     sources: list[Source] = Field(min_length=1)
     power: Literal["low", "balanced", "high"] = "low"
     adaptive_staff: bool = False
@@ -283,6 +300,10 @@ class Settings(Strict):
     def read(cls, path):
         file = Path(path).resolve()
         settings = cls.model_validate(tomllib.loads(file.read_text(encoding="utf8")))
+        if settings.renderer.runtime:
+            settings.renderer.runtime = (
+                file.parent / settings.renderer.runtime
+            ).resolve()
         for source in settings.sources:
             if source.driver in ("jsonl", "html", "wikidata", "discovery"):
                 source.path = str((file.parent / source.path).resolve())
