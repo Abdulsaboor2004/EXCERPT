@@ -63,3 +63,7 @@ Next test Docker and the isolated CDP sidecar on a compatible CPU. Collect a pub
 ## Docker pilot
 
 See [paired trial](paired.md) for real results and storage. The two private phase13 batches have already run. Reserve all fourteen hosts during cooldown. Next distinguish oversized Blood input from other runtime errors and test smaller permitted controls. Confirm the backup timer and Docker permissions before another campaign. Keep the Atlas source catalog separate from evidence.
+
+## Phase 14
+
+See [large-page replay, registry imports and pilot](phase14.md). Respect the seven-day cooldown for the six hosts in the private phase14 plan. Prioritize independent roster controls with actual same-host biographies. Record rejected destination categories before broadening extraction. Validate the two registry adapters with authorized snapshots before scaling. Keep a demo separate from collection.

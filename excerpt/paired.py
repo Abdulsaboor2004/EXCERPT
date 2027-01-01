@@ -29,12 +29,13 @@ def measure(page, company, url, config):
     labels, _ = roster_labels(page, company["name"], include_embedded=True)
     links = list(linked_roles(page, company, url, labels=labels))
     results = {
+        "html_bytes": len(page.encode()),
         "static": {
             "status": "ok",
             "roles": len(labels),
             "links": len(links),
             "ms": round(1000 * (time.monotonic() - start)),
-        }
+        },
     }
     for engine in ["blood", "chromium"]:
         start = time.monotonic()
@@ -63,6 +64,7 @@ def measure(page, company, url, config):
             break
         except (
             OSError,
+            OverflowError,
             RuntimeError,
             ValueError,
             subprocess.TimeoutExpired,

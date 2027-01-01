@@ -204,6 +204,27 @@ def profile_label(anchor, references, pairs, destinations, claims):
         return next(iter(names))
 
 
+def biography_destination(url, raw, host, domain):
+    """Discard only inert URL decorations before applying the usual host/path checks."""
+    raw = raw.strip(" ")
+    if raw.startswith("./") and not raw.startswith(".//"):
+        raw = raw[2:]
+    base, sep, query = raw.partition("?")
+    if (
+        sep
+        and base
+        and len(query) <= 200
+        and all(
+            re.fullmatch(r"utm_(source|medium|campaign)=[a-zA-Z0-9_-]{1,48}", item)
+            for item in query.split("&")
+        )
+    ):
+        raw = base
+    if raw.startswith(f"https://{host}:443/"):
+        raw = f"https://{host}/" + raw.split(":443/", 1)[1]
+    return target(destination(url, raw, {host}), domain)
+
+
 def linked_roles(page, org, url, *, labels=None, diagnostics=None):
     """Only accept an unambiguous link inside the same card or name heading."""
     doc = visible(page)
@@ -234,7 +255,7 @@ def linked_roles(page, org, url, *, labels=None, diagnostics=None):
             continue
         destinations[anchor] = None
         try:
-            link = target(destination(url, anchor.get("href"), {host}), org["domain"])
+            link = biography_destination(url, anchor.get("href"), host, org["domain"])
         except (ValueError, Denied):
             continue
         path = urlsplit(link).path

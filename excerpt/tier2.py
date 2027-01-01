@@ -1,5 +1,7 @@
 """Replay a single employer response after PublicSite and static extraction."""
 
+import base64
+import gzip
 import json
 import os
 import re
@@ -104,8 +106,8 @@ def blood(config, page, url, timeout):
     name = None
     literal = config.mode in {"docker", "emulated"}
     if literal:
-        if len(page.encode()) > 120_000 or "\0" in page:
-            raise RuntimeError("Unsupported literal input")
+        if len(page.encode()) > limit or "\0" in page:
+            raise Denied("size limit")
         # Check final location before the parser sees any markup.
         tool = [
             "eval",
@@ -118,9 +120,39 @@ def blood(config, page, url, timeout):
             "--script",
             "'[location.href,document.documentElement.outerHTML]'",
         ]
+        data = page.encode()
+        if len(data) > 120_000:
+            # A single Linux argv string is bounded. Use Blood's stdin evaluator
+            # on a blank, networkless document at the original HTTPS base.
+            tool = [
+                "eval",
+                '"$1"',
+                "--html",
+                "'<html></html>'",
+                "--block-private-networks",
+                "--script",
+                "@-",
+            ]
+            encoded = json.dumps(page, ensure_ascii=False)
+            if len(encoded.encode()) > 1_040_000:
+                payload = base64.b64encode(gzip.compress(data, compresslevel=3)).decode(
+                    "ascii"
+                )
+                encoded = (
+                    "await new Response(new Blob([Uint8Array.from(atob('"
+                    + payload
+                    + "'),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).text()"
+                )
+            data = (
+                "(async()=>{const markup="
+                + encoded
+                + ";document.open();document.write(markup);"
+                "document.close();await new Promise(r=>setTimeout(r,300));return [location.href,document.documentElement.outerHTML]})()"
+            ).encode()
+            if len(data) > 1024**2:
+                raise OverflowError("Blood stdin limit")
         command = " ".join(tool) + ' | head -c "$2"'
         wire_limit = limit * 2 + 2048
-        data = page.encode()
     else:
         wire_limit = limit
     if config.mode == "emulated":
@@ -304,7 +336,7 @@ def attempt(config, page, url, company, stats):
             if i + 1 == len(engines):
                 raise Denied("render_timeout") from None
             continue
-        except (OSError, RuntimeError, ValueError, etree.Error):
+        except (OSError, RuntimeError, ValueError, OverflowError, etree.Error):
             stats[engine + "_failures"] = 1
             if i + 1 == len(engines):
                 raise Denied("render_failed") from None

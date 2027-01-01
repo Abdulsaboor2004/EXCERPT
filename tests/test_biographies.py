@@ -464,3 +464,46 @@ def test_profile_article_end_to_end():
     assert driver.outcomes["checked"] == len(driver.records) == 1
     assert list(driver.methods.values()) == ["literal"]
     assert "distributed" not in str(driver.records)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        " ./jane ",
+        "https://example.test:443/jane",
+        "/jane?utm_source=team&utm_medium=web",
+    ],
+)
+def test_safe_profile_normalization(raw):
+    from excerpt.staff import linked_roles
+
+    page = f'<article>{PAIR}<a href="{raw}">View bio</a></article>'
+    rows = list(
+        linked_roles(
+            page,
+            {"domain": "example.test", "name": "Example"},
+            "https://example.test/team",
+        )
+    )
+    assert [url for _, url in rows] == ["https://example.test/jane"]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        ".//evil.test/jane",
+        "./../jane",
+        "/jane?utm_source=a&key=abc",
+        "/jane#bio",
+        "https://evil.test:443/jane",
+        "//evil.test/jane?utm_source=ok",
+    ],
+)
+def test_unsafe_profile_rejected(raw):
+    from excerpt.sources import Denied
+    from excerpt.staff import biography_destination
+
+    with pytest.raises((ValueError, Denied)):
+        biography_destination(
+            "https://example.test/team", raw, "example.test", "example.test"
+        )

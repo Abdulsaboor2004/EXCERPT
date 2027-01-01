@@ -288,3 +288,17 @@ def test_cdp_sidecar_joins_only_its_network():
 def test_renderer_config(field, value):
     with pytest.raises(ValueError):
         Renderer.model_validate({field: value})
+
+
+@pytest.mark.parametrize("size", [120001, 1500000])
+def test_large_pages_use_bounded_stdin(size):
+    raw = "<main>" + ("x" * size) + "</main>"
+    data = json.dumps([URL, CARD]).encode()
+    with patch(
+        "excerpt.tier2.subprocess.run",
+        return_value=subprocess.CompletedProcess([], 0, stdout=data),
+    ) as run:
+        assert tier2.blood(Renderer(enabled=True), raw, URL, 2) == CARD
+        assert raw not in str(run.call_args.args)
+        assert b"document.write" in run.call_args.kwargs["input"]
+        assert len(run.call_args.kwargs["input"]) <= 1024**2
