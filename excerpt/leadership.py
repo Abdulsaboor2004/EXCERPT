@@ -277,6 +277,9 @@ def staff_table(table):
     rows = table.xpath("./tr|./thead/tr|./tbody/tr")
     if not 2 <= len(rows) <= 501:
         return
+    caption = clean(" ".join(table.xpath("./caption//text()")))
+    if HISTORY.search(caption) or NEGATIVE.search(caption):
+        return
     headers = [clean(c.text_content()).casefold() for c in rows[0].xpath("./th")]
     names = [
         i
@@ -300,7 +303,21 @@ def staff_table(table):
     for row in rows[1:]:
         cells = row.xpath("./td|./th")
         if len(cells) != len(headers) or row.xpath(
-            ".//br|.//li|.//article|.//p|.//*[@hidden or @inert]"
+            "@inert|.//br|.//li|.//article|.//*[@hidden or @inert]"
+        ):
+            continue
+        # Rich-text editors often put a single paragraph inside each cell.
+        # Never join separate paragraphs into one name or job.
+        if any(
+            cell.xpath(".//p")
+            and (
+                len(cell) != 1
+                or cell[0].tag != "p"
+                or (cell.text or "").strip()
+                or (cell[0].tail or "").strip()
+                or cell[0].xpath(".//p")
+            )
+            for cell in cells
         ):
             continue
         name, title = [
@@ -425,15 +442,17 @@ def extract(page, company, *, include_embedded=False):
             excluded = section_excluded(heading, excluded)
         if excluded:
             continue
-        if (
-            node.tag == "table"
-            and node not in covered
-            and not node.xpath(
-                "ancestor::table|ancestor-or-self::*[@inert or @itemscope]"
-            )
+        if node.tag == "table" and node.xpath(
+            "./thead/tr/th|./tr[1]/th[2]|./tbody/tr[1]/th[2]"
         ):
-            for name, title in staff_table(node):
-                add(name, title, "staff_table")
+            # Explicit column semantics take precedence over generic two-cell cards.
+            if node not in covered and not node.xpath(
+                "ancestor::table|ancestor-or-self::*[@inert or @itemscope]"
+            ):
+                for name, title in staff_table(node):
+                    add(name, title, "staff_table")
+            covered.update(node.iter())
+            continue
         if node in covered:
             if labeled.get(node):
                 add(*labeled[node], "labeled_card")

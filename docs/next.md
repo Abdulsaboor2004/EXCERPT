@@ -71,3 +71,7 @@ See [large-page replay, registry imports and pilot](phase14.md). Respect the sev
 ## US directory and roster milestone
 
 Follow [the storage guide](storage.md) for new imports and publication. A cached Delaware extract produced 61 candidate observations and 56 domains. A catalog of 275 URLs passed syntax checks only. Synthetic tests recovered an unlinked role through a declared sitemap and rejected disagreement. Measure incremental corroborated people against the same permitted US rosters before expanding volume. No measured live employment uplift yet. Preserve publisher cooldowns and avoid publishing private identifiers.
+
+## MongoDB setup and unlinked tables
+
+Use [local setup](storage.md#local-mongodb-setup-on-linux) for the hidden Bash prompt and read-only probe. An eight-region US dry run validated 964 source observations across 866 domains after one duplicate. Separate Playwright and Puppeteer replays each recovered the same synthetic rich-text table label. The parser now honors explicit table headers over generic row fallback. Next measure independently corroborated roles on permitted US controls. Keep directory approval and source eligibility separate from URL validation.

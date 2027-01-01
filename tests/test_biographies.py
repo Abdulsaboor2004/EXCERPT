@@ -575,3 +575,21 @@ def test_unlinked_requires_independent_bio(slug, role, expected):
         source.organization["max_bios"] = 1
         site.return_value.read.side_effect = ["<article>" + PAIR + "</article>"]
         assert not Staff(source).records
+
+
+def test_unlinked_rich_text_table_respects_column_and_history_guards():
+    row = "<tr><td><p>Jane Fields</p></td><td><p>Software Engineer</p></td></tr>"
+    table = f"<table><tr><th>Name</th><th>Role</th></tr>{row}</table>"
+    assert roster_labels(table, "Example")[0] == [
+        {"name": "Jane Fields", "title": "Software Engineer", "method": "staff_table"}
+    ]
+    flat = table.replace("<p>", "").replace("</p>", "")
+    for invalid in [
+        table.replace("Jane Fields", "Jane</p><p>Fields"),
+        flat.replace("Role", "Previous role"),
+        flat.replace("<table>", "<table><caption>Former staff</caption>"),
+        flat.replace("Role", "Interests"),
+        flat.replace("<td>Jane", "<td inert>Jane"),
+        flat.replace("<tr><td>", "<tr data-status='inactive'><td>"),
+    ]:
+        assert roster_labels(invalid, "Example") == ([], 0)

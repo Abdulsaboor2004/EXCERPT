@@ -20,6 +20,16 @@ Set `EXCERPT_DATABASE_URL` to select an existing dedicated database instead. A v
 
 Set a private `EXCERPT_POSTGRES_PASSWORD` environment variable before first boot, then run `docker compose up -d --build`. The worker waits for a healthy PostgreSQL 16 instance. The database uses a named volume and publishes no port. Run `docker compose exec worker python -m excerpt status` to check the demo. The sample is for local development.
 
+## Local MongoDB setup on Linux
+
+1. In Atlas, select the project and cluster. [Create a database user](https://www.mongodb.com/docs/atlas/security-add-mongodb-users/) with the built-in `readWrite` role scoped to `excerpt`. Use a separate account from your Atlas login.
+2. [Allow your current public IP](https://www.mongodb.com/docs/atlas/security/ip-access-list/) in the project. Update this entry if your ISP changes your address.
+3. In [Connect → Drivers](https://www.mongodb.com/docs/atlas/connect-your-application/), select Python and copy the connection string. Replace the placeholders locally. [Percent-encode reserved characters](https://www.mongodb.com/docs/manual/reference/connection-string-formats/) in the username and password. Preserve the generated hostname, authentication database and query options. EXCERPT selects `excerpt` in code.
+4. From the repository root in Bash, run `source scripts/mongo-env.sh`. Paste the URI at the hidden prompt. This checks connectivity and collection listing without writing data, then exports `EXCERPT_MONGODB_URI` only for this shell and its children. Use `unset EXCERPT_MONGODB_URI` to clear it.
+5. Optional persistence on a private machine: run `source scripts/mongo-env.sh --save` instead. This replaces the local URI only after validation. It stores plaintext with owner-only permissions under `$XDG_CONFIG_HOME/excerpt/mongodb-uri` (default `~/.config/excerpt/mongodb-uri`). In each new terminal, run `source scripts/mongo-env.sh --load` from the project root. Keep shell tracing disabled. Containers and services require their own secret configuration.
+
+Check an existing environment with `.venv/bin/python -m excerpt.mongo_check`. A passing check establishes read access only. It does not start a worker or sync. Only run `mongo-sync` against the intended private staff database.
+
 ## US imports
 
 Set `EXCERPT_MONGODB_URI` privately in the worker environment. Use a separate MongoDB deployment per installation with access limited to the `excerpt` database. The Atlas chat connection does not set this variable. Never paste a URI into a ticket, command argument or commit.
